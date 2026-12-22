@@ -1,10 +1,15 @@
-"""HTML-роуты веб-сервиса: инфо-страница, дерево downloads и просмотр страниц."""
+"""HTML-роуты веб-сервиса.
+
+Структура: общее левое меню (Инфо + дерево страниц) и основная область.
+Действия (скачать/залить, глобальные check/download/upload) — только на
+странице «Инфо».
+"""
 
 import json
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from confluence_migration.db import AsyncDatabase
@@ -80,74 +85,50 @@ def get_summary(rows: list[dict]) -> dict:
 
 @router.get("/", response_class=HTMLResponse)
 async def info_page(request: Request):
-    """Инфо-раздел: сырая таблица `pages` + сводка."""
+    """«Инфо»: сырая таблица `pages` + сводка + действия."""
     db = AsyncDatabase()
     await db._init_db()
     rows = await db.get_all_rows_raw(include_deleted=True)
-    summary = get_summary(rows)
     return templates.TemplateResponse(
         request,
         "info.html",
-        {"rows": rows, "summary": summary, "columns": PAGES_COLUMNS, "task": manager.snapshot()},
-    )
-
-
-def first_downloaded_id(nodes) -> str | None:
-    """Первая скачанная страница в дереве (для показа по умолчанию)."""
-    for node in nodes:
-        if node.downloaded:
-            return node.page_id
-        found = first_downloaded_id(node.children)
-        if found:
-            return found
-    return None
-
-
-async def _render_tree(request: Request, selected_id: str | None = None, missing: bool = False):
-    """Дерево downloads слева + (если выбрана) содержимое страницы справа."""
-    roots = build_tree(downloads_dir())
-
-    page = None
-    if selected_id:
-        data = load_page_json(selected_id)
-        if data is not None:
-            body = (data.get("body") or {}).get("storage")
-            page = {
-                "id": str(data.get("id") or selected_id),
-                "title": data.get("title") or f"page_{selected_id}",
-                "version": data.get("version"),
-                "last_modified": data.get("last_modified"),
-                "attachments": data.get("attachments") or [],
-                "body_html": render_storage(body, selected_id, await title_to_id_map()),
-            }
-
-    return templates.TemplateResponse(
-        request,
-        "tree.html",
         {
-            "roots": roots,
+            "roots": build_tree(downloads_dir()),
+            "rows": rows,
+            "summary": get_summary(rows),
+            "columns": PAGES_COLUMNS,
             "task": manager.snapshot(),
-            "page": page,
-            "missing": missing,
-            "selected": str(selected_id) if selected_id else None,
+            "selected": None,
         },
     )
 
 
-@router.get("/tree", response_class=HTMLResponse)
-async def tree_page(request: Request):
-    """Раздел downloads: показываем первую скачанную страницу, если она есть."""
-    roots = build_tree(downloads_dir())
-    first = first_downloaded_id(roots)
-    if first:
-        return RedirectResponse(url=f"/tree/{first}", status_code=307)
-    return await _render_tree(request)
+@router.get("/page/{page_id}", response_class=HTMLResponse)
+async def page_view(request: Request, page_id: str):
+    """Просмотр содержимого страницы (как в Confluence). Без действий."""
+    data = load_page_json(page_id)
+    page = None
+    if data is not None:
+        body = (data.get("body") or {}).get("storage")
+        page = {
+            "id": str(data.get("id") or page_id),
+            "title": data.get("title") or f"page_{page_id}",
+            "version": data.get("version"),
+            "last_modified": data.get("last_modified"),
+            "attachments": data.get("attachments") or [],
+            "body_html": render_storage(body, page_id, await title_to_id_map()),
+        }
 
-
-@router.get("/tree/{page_id}", response_class=HTMLResponse)
-async def tree_page_view(request: Request, page_id: str):
-    """Раздел downloads: содержимое выбранной страницы."""
-    return await _render_tree(request, page_id, missing=load_page_json(page_id) is None)
+    return templates.TemplateResponse(
+        request,
+        "page.html",
+        {
+            "roots": build_tree(downloads_dir()),
+            "page": page,
+            "missing": data is None,
+            "selected": str(page_id),
+        },
+    )
 
 
 @router.get("/files/{page_id}/{filename}")
@@ -196,16 +177,16 @@ async def task_upload(request: Request):
     return _task_fragment(request)
 
 
-@router.post("/tree/{page_id}/download", response_class=HTMLResponse)
-async def tree_download(request: Request, page_id: str):
-    """Перекачать одну страницу из дерева (с записью в БД)."""
+@router.post("/pages/{page_id}/download", response_class=HTMLResponse)
+async def page_download(request: Request, page_id: str):
+    """Перекачать одну страницу (с записью в БД)."""
     manager.start("download", lambda progress: run_download(page_id, progress))
     return _task_fragment(request)
 
 
-@router.post("/tree/{page_id}/upload", response_class=HTMLResponse)
-async def tree_upload(request: Request, page_id: str):
-    """Залить одну страницу из дерева в целевой Confluence."""
-    json_path = downloads_dir() / f"page_{page_id}" / f"page_{page_id}.json"
+@router.post("/pages/{page_id}/upload", response_class=HTMLResponse)
+async def page_upload(request: Request, page_id: str):
+    """Залить одну страницу в целевой Confluence."""
+    json_path = page_json_path(page_id)
     manager.start("upload", lambda progress: run_upload(str(json_path), progress))
     return _task_fragment(request)

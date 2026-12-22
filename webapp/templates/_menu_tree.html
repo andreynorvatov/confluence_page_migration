@@ -1,0 +1,22 @@
+{% macro node_link(node, selected) %}
+<li>
+  {% if node.downloaded %}
+    <a class="mt-node{% if selected == node.page_id %} sel{% endif %}" href="/page/{{ node.page_id }}">{{ node.title }}</a>
+  {% else %}
+    <span class="mt-node muted">{{ node.title }}</span>
+  {% endif %}
+  {% if node.children %}
+  <ul>{% for child in node.children %}{{ node_link(child, selected) }}{% endfor %}</ul>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{% if roots %}
+<h2 class="menu-title">Пространство</h2>
+<ul class="menu-tree">
+  {% for root in roots %}{{ node_link(root, selected) }}{% endfor %}
+</ul>
+{% else %}
+<h2 class="menu-title">Пространство</h2>
+<p class="muted menu-empty">Ничего не скачано.</p>
+{% endif %}
