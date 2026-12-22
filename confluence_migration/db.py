@@ -26,6 +26,7 @@ class ConfluencePage:
         is_deleted: bool = False,
         parent_id: str = None,
         position: int = None,
+        content_size: int = None,
     ):
         self.page_id = page_id
         self.page_title = page_title
@@ -40,6 +41,7 @@ class ConfluencePage:
         self.is_deleted = is_deleted
         self.parent_id = str(parent_id) if parent_id is not None else None
         self.position = position
+        self.content_size = content_size
 
     def __repr__(self):
         return f"ConfluencePage(id={self.page_id}, title={self.page_title}, needs_update={self.needs_update})"
@@ -79,20 +81,23 @@ class AsyncDatabase:
                     page_url TEXT,
                     is_deleted BOOLEAN DEFAULT FALSE,
                     parent_id TEXT,
-                    position INTEGER
+                    position INTEGER,
+                    content_size INTEGER
                 )
             """)
             await conn.execute("CREATE INDEX IF NOT EXISTS idx_pages_title ON pages(page_title)")
             await conn.execute("CREATE INDEX IF NOT EXISTS idx_pages_needs_update ON pages(needs_update)")
             await conn.execute("CREATE INDEX IF NOT EXISTS idx_pages_space ON pages(space_key)")
 
-            # Миграция для баз, созданных до появления иерархии.
+            # Миграция для баз, созданных до появления иерархии и размера.
             cursor = await conn.execute("PRAGMA table_info(pages)")
             existing = {row[1] for row in await cursor.fetchall()}
             if "parent_id" not in existing:
                 await conn.execute("ALTER TABLE pages ADD COLUMN parent_id TEXT")
             if "position" not in existing:
                 await conn.execute("ALTER TABLE pages ADD COLUMN position INTEGER")
+            if "content_size" not in existing:
+                await conn.execute("ALTER TABLE pages ADD COLUMN content_size INTEGER")
 
     async def get_page(self, page_id: str) -> Optional[ConfluencePage]:
         """Получает страницу по ID."""
@@ -118,6 +123,7 @@ class AsyncDatabase:
                     is_deleted=bool(row["is_deleted"]),
                     parent_id=row["parent_id"],
                     position=row["position"],
+                    content_size=row["content_size"],
                 )
         return None
 
@@ -147,6 +153,7 @@ class AsyncDatabase:
                     is_deleted=bool(row["is_deleted"]),
                     parent_id=row["parent_id"],
                     position=row["position"],
+                    content_size=row["content_size"],
                 )
                 for row in rows
             ]
@@ -171,15 +178,15 @@ class AsyncDatabase:
                 INSERT INTO pages (
                     page_id, page_title, last_edited_date, last_check_date, last_sync_date,
                     needs_update, update_attempts, last_update_error,
-                    space_key, page_url, is_deleted, parent_id, position
+                    space_key, page_url, is_deleted, parent_id, position, content_size
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     page.page_id, page.page_title, page.last_edited_date,
                     page.last_check_date, page.last_sync_date, page.needs_update, page.update_attempts,
                     page.last_update_error, page.space_key, page.page_url, page.is_deleted,
-                    page.parent_id, page.position
+                    page.parent_id, page.position, page.content_size
                 )
             )
 
@@ -200,14 +207,15 @@ class AsyncDatabase:
                     page_url = ?,
                     is_deleted = ?,
                     parent_id = ?,
-                    position = ?
+                    position = ?,
+                    content_size = ?
                 WHERE page_id = ?
                 """,
                 (
                     page.page_title, page.last_edited_date, page.last_check_date,
                     page.last_sync_date, page.needs_update, page.update_attempts, page.last_update_error,
                     page.space_key, page.page_url, page.is_deleted, page.parent_id, page.position,
-                    page.page_id
+                    page.content_size, page.page_id
                 )
             )
 
@@ -310,6 +318,7 @@ class AsyncDatabase:
                     is_deleted=bool(row["is_deleted"]),
                     parent_id=row["parent_id"],
                     position=row["position"],
+                    content_size=row["content_size"],
                 )
                 for row in rows
             ]
@@ -341,6 +350,7 @@ class AsyncDatabase:
                     is_deleted=bool(row["is_deleted"]),
                     parent_id=row["parent_id"],
                     position=row["position"],
+                    content_size=row["content_size"],
                 )
                 for row in rows
             ]

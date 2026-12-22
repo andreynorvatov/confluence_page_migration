@@ -54,19 +54,6 @@ def human_size(size: int) -> str:
     return f"{value:.1f} ТБ"
 
 
-def dir_size(path: Path) -> int:
-    """Суммарный размер файлов в каталоге."""
-    total = 0
-    if not path.exists():
-        return 0
-    for item in path.rglob("*"):
-        if item.is_file():
-            try:
-                total += item.stat().st_size
-            except OSError:
-                pass
-    return total
-
 # Колонки таблицы `pages` — как есть, в порядке схемы.
 PAGES_COLUMNS = [
     "page_id",
@@ -82,6 +69,7 @@ PAGES_COLUMNS = [
     "is_deleted",
     "parent_id",
     "position",
+    "content_size",
 ]
 
 
@@ -142,12 +130,12 @@ async def source_page_url(page_id: str) -> str | None:
 
 
 def get_summary(rows: list[dict]) -> dict:
-    """Сводка по страницам: всего / скачано / изменилось / с ошибками / дата check / объём."""
+    """Сводка: всего / скачано / изменилось / с ошибками / дата check / объём."""
     dl = downloads_dir()
-    downloads_bytes = dir_size(dl)
+    # Объём = сумма сохранённых в БД размеров контента по страницам.
+    total_bytes = sum(int(r.get("content_size") or 0) for r in rows)
     db_path = Path(PROJECT_ROOT) / "confluence_pages.db"
     db_bytes = db_path.stat().st_size if db_path.exists() else 0
-    total_bytes = downloads_bytes + db_bytes
     return {
         "total": len(rows),
         "downloaded": sum(1 for r in rows if (dl / f"page_{r['page_id']}").is_dir()),
@@ -156,7 +144,10 @@ def get_summary(rows: list[dict]) -> dict:
         "last_check": max((r["last_check_date"] or "" for r in rows), default=""),
         "size": total_bytes,
         "size_human": human_size(total_bytes),
-        "size_breakdown": f"скачанные страницы: {human_size(downloads_bytes)}, база: {human_size(db_bytes)}",
+        "size_breakdown": (
+            f"сумма размеров контента по {len(rows)} страницам из БД; "
+            f"файл базы: {human_size(db_bytes)}"
+        ),
     }
 
 

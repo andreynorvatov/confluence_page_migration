@@ -32,6 +32,20 @@ from .config import (
 from .check_pages import get_pages_tree_async
 
 
+def dir_bytes(path: Path) -> int:
+    """Суммарный размер файлов в каталоге (тело страницы + вложения)."""
+    total = 0
+    if not path.exists():
+        return 0
+    for item in path.rglob("*"):
+        if item.is_file():
+            try:
+                total += item.stat().st_size
+            except OSError:
+                pass
+    return total
+
+
 async def retry_with_backoff(
     func,
     max_retries: int = 3,
@@ -266,6 +280,10 @@ async def process_page(
     try:
         # Скачиваем страницу
         page_data = await download_page(session, confluence, page.page_id, output_dir, progress)
+
+        # Размер скачанного контента (тело + вложения) — хранится в БД,
+        # чтобы итоговый объём считался суммой, без обхода диска.
+        page.content_size = dir_bytes(Path(output_dir) / f"page_{page.page_id}")
 
         # Обновляем last_edited_date из last_modified в JSON
         page.last_edited_date = page_data.get("last_modified")
