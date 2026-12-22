@@ -1,8 +1,15 @@
 {% macro node_link(node, selected) %}
+{% set cls = "mt-node" ~ (" undl" if not node.downloaded else "") ~ (" sel" if selected == node.page_id else "") %}
 <li>
-  <a class="mt-node{% if not node.downloaded %} undl{% endif %}{% if selected == node.page_id %} sel{% endif %}" href="/page/{{ node.page_id }}">{{ node.title }}</a>
   {% if node.children %}
-  <ul>{% for child in node.children %}{{ node_link(child, selected) }}{% endfor %}</ul>
+  <details class="mt-branch" data-id="{{ node.page_id }}" open>
+    <summary>
+      <a class="{{ cls }}" href="/page/{{ node.page_id }}" onclick="event.stopPropagation()">{{ node.title }}</a>
+    </summary>
+    <ul class="menu-tree">{% for child in node.children %}{{ node_link(child, selected) }}{% endfor %}</ul>
+  </details>
+  {% else %}
+  <a class="{{ cls }}" href="/page/{{ node.page_id }}">{{ node.title }}</a>
   {% endif %}
 </li>
 {% endmacro %}

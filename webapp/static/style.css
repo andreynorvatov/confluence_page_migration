@@ -138,6 +138,10 @@ ul.menu-tree { list-style: none; margin: 0; padding-left: 10px; }
 ul.menu-tree li { margin: 2px 0; }
 ul.menu-tree ul { list-style: none; border-left: 1px dashed var(--line); padding-left: 12px; margin: 2px 0; }
 
+details.mt-branch > summary { cursor: pointer; }
+details.mt-branch > summary::marker { color: var(--muted); font-size: 10px; }
+details.mt-branch > ul { margin-top: 2px; }
+
 .mt-node { display: block; padding: 3px 6px; border-radius: 5px; font-size: 13px; }
 a.mt-node { color: var(--fg); text-decoration: none; }
 a.mt-node:hover { background: #f0f2f5; color: var(--accent); }

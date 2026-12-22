@@ -20,5 +20,40 @@
       {% block content %}{% endblock %}
     </main>
   </div>
+  <script>
+    // Запоминаем свёрнутые ветки меню между переходами по страницам.
+    (function () {
+      var KEY = "cm_collapsed_branches";
+      var collapsed;
+      try { collapsed = new Set(JSON.parse(localStorage.getItem(KEY) || "[]")); }
+      catch (e) { collapsed = new Set(); }
+      document.querySelectorAll("details.mt-branch[data-id]").forEach(function (d) {
+        var id = d.dataset.id;
+        if (collapsed.has(id)) { d.open = false; }
+        d.addEventListener("toggle", function () {
+          if (d.open) { collapsed.delete(id); } else { collapsed.add(id); }
+          try { localStorage.setItem(KEY, JSON.stringify(Array.from(collapsed))); } catch (e) {}
+        });
+      });
+      // Текущая открытая страница всегда видна: раскрываем её ветки.
+      var sel = document.querySelector("a.mt-node.sel");
+      if (sel) {
+        var branch = sel.closest("details.mt-branch");
+        while (branch) {
+          branch.open = true;
+          branch = branch.parentElement ? branch.parentElement.closest("details.mt-branch") : null;
+        }
+        // и прокручиваем меню к ней
+        var menu = document.querySelector(".menu");
+        if (menu) {
+          var mr = menu.getBoundingClientRect();
+          var sr = sel.getBoundingClientRect();
+          if (sr.top < mr.top || sr.bottom > mr.bottom) {
+            menu.scrollTop += (sr.top - mr.top) - (mr.height - sr.height) / 2;
+          }
+        }
+      }
+    })();
+  </script>
 </body>
 </html>
