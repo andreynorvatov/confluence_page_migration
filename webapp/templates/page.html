@@ -27,15 +27,7 @@
   {% endif %}
 </article>
 {% elif missing %}
-{% include "_task_status.html" %}
 <p class="muted">Страница не скачана — JSON не найден в <code>downloads/</code>.</p>
-<div class="pageid-box">
-  <span class="muted">ID: {{ page_id }}</span>
-  <button class="btn-primary"
-          hx-post="/tasks/download-tree"
-          hx-vals='js:{root_page_id: "{{ page_id }}"}'
-          hx-target="#task" hx-swap="outerHTML">Скачать с вложенными</button>
-</div>
 {% else %}
 <p class="muted">Страница не найдена.</p>
 {% endif %}

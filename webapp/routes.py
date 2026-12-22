@@ -125,11 +125,8 @@ async def page_view(request: Request, page_id: str):
         {
             "roots": build_tree(downloads_dir()),
             "page": page,
-            "page_id": str(page_id),
             "missing": data is None,
             "selected": str(page_id),
-            "task": manager.snapshot(),
-            "task_compact": True,
         },
     )
 
@@ -144,19 +141,19 @@ async def page_file(page_id: str, filename: str):
     return FileResponse(target)
 
 
-def _task_fragment(request: Request, compact: bool = False) -> HTMLResponse:
+def _task_fragment(request: Request) -> HTMLResponse:
     """HTML-фрагмент блока задач (кнопки + статус + лог)."""
     return templates.TemplateResponse(
         request,
         "_task_status.html",
-        {"task": manager.snapshot(), "task_compact": compact},
+        {"task": manager.snapshot()},
     )
 
 
 @router.get("/tasks/status", response_class=HTMLResponse)
-async def task_status(request: Request, compact: bool = False):
+async def task_status(request: Request):
     """Текущий статус задачи — цель HTMX-опроса."""
-    return _task_fragment(request, compact)
+    return _task_fragment(request)
 
 
 @router.post("/tasks/check", response_class=HTMLResponse)
