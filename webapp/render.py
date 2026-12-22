@@ -17,7 +17,7 @@ Storage — это XHTML с Confluence-специфичными тегами (`a
 import html
 import re
 from html.parser import HTMLParser
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit, parse_qs
 
 # Теги, которые переносим как есть (структура и форматирование текста).
 ALLOWED_TAGS = {
@@ -67,16 +67,55 @@ def _scan_headings(storage: str) -> list[tuple[int, str, str]]:
     return headings
 
 
+def _rewrite_confluence_link(href: str, source_url: str | None) -> str:
+    """Заменить ссылку на страницу источника локальной.
+
+    Понимает обе формы URL на хосте источника (`SOURCE_URL`):
+      - `https://wiki.lanit.ru/pages/viewpage.action?pageId=NNN[#anchor]`
+      - `https://wiki.lanit.ru/spaces/<KEY>/pages/NNN/<Title>[#anchor]`
+    Обе → `/page/NNN[#anchor]`. Прочие хосты и нестраничные ссылки — без изменений.
+    """
+    if not href or not source_url:
+        return href
+    try:
+        parts = urlsplit(href)
+    except ValueError:
+        return href
+    # Строго только наш Confluence.
+    if parts.netloc != urlsplit(source_url).netloc:
+        return href
+
+    pid = None
+    if parts.path.endswith("viewpage.action"):
+        page_ids = parse_qs(parts.query).get("pageId")
+        if page_ids and page_ids[0].isdigit():
+            pid = page_ids[0]
+    else:
+        # /spaces/DITM/pages/831066226/Title  или  /pages/831066226/...
+        m = re.search(r"/pages/(\d+)(?:/|$)", parts.path)
+        if m:
+            pid = m.group(1)
+
+    if not pid:
+        return href
+    local = f"/page/{pid}"
+    if parts.fragment:
+        local += f"#{parts.fragment}"
+    return local
+
+
 class _StorageRenderer(HTMLParser):
     def __init__(self, page_id: str, title_to_id: dict[str, str],
                  headings: list[tuple[int, str, str]] | None = None,
-                 attachment_names: set[str] | None = None):
+                 attachment_names: set[str] | None = None,
+                 source_url: str | None = None):
         super().__init__(convert_charrefs=True)
         self.page_id = str(page_id)
         self.title_to_id = title_to_id
         self._headings = headings or []
         self._heading_i = 0
         self._attachments = attachment_names or set()
+        self._source_url = source_url
         self._buf: list[list[str]] = [[]]
         self._macro: list[dict] = []          # стек макросов
         self._param_name: str | None = None
@@ -177,6 +216,9 @@ class _StorageRenderer(HTMLParser):
 
         if tag == "time":
             return
+
+        if tag == "a" and "href" in a:
+            a["href"] = _rewrite_confluence_link(a["href"], self._source_url)
 
         if tag in ALLOWED_TAGS:
             if tag in VOID_TAGS:
@@ -361,12 +403,14 @@ class _StorageRenderer(HTMLParser):
 
 
 def render_storage(storage: str | None, page_id: str, title_to_id: dict[str, str] | None = None,
-                   attachment_names: list[str] | None = None) -> str:
+                   attachment_names: list[str] | None = None,
+                   source_url: str | None = None) -> str:
     """Преобразует storage-тело страницы в безопасный HTML."""
     if not storage:
         return '<p class="muted">У страницы нет сохранённого тела.</p>'
     renderer = _StorageRenderer(
-        page_id, title_to_id or {}, _scan_headings(storage), set(attachment_names or [])
+        page_id, title_to_id or {}, _scan_headings(storage), set(attachment_names or []),
+        source_url,
     )
     renderer.feed(storage)
     renderer.close()

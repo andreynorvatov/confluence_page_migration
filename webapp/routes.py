@@ -184,6 +184,7 @@ async def page_view(request: Request, page_id: str):
             "body_html": render_storage(
                 body, page_id, await title_to_id_map(),
                 [a.get("filename") for a in attachments if a.get("filename")],
+                SOURCE_URL,
             ),
         }
 
