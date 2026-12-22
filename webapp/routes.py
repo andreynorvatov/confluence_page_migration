@@ -1,9 +1,10 @@
-"""HTML-роуты веб-сервиса: инфо-страница и (позже) дерево downloads."""
+"""HTML-роуты веб-сервиса: инфо-страница, дерево downloads и просмотр страниц."""
 
+import json
 from pathlib import Path
 
-from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from confluence_migration.db import AsyncDatabase
@@ -14,6 +15,7 @@ from confluence_migration.upload_pages import run_upload
 
 from .tasks import manager
 from .tree import build_tree
+from .render import render_storage
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -37,6 +39,31 @@ PAGES_COLUMNS = [
 def downloads_dir() -> Path:
     """Папка со скачанными страницами (как в config.toml)."""
     return Path(PROJECT_ROOT) / DOWNLOADS_DIR
+
+
+def page_json_path(page_id: str) -> Path:
+    """Путь к JSON-файлу страницы в downloads/."""
+    return downloads_dir() / f"page_{page_id}" / f"page_{page_id}.json"
+
+
+def load_page_json(page_id: str) -> dict | None:
+    """Читает JSON страницы; None, если файла нет или он битый."""
+    path = page_json_path(page_id)
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+async def title_to_id_map() -> dict[str, str]:
+    """Заголовок → page_id (для ссылок между страницами)."""
+    db = AsyncDatabase()
+    await db._init_db()
+    rows = await db.get_all_rows_raw(include_deleted=False)
+    return {r["page_title"]: r["page_id"] for r in rows if r.get("page_title")}
 
 
 def get_summary(rows: list[dict]) -> dict:
@@ -65,15 +92,56 @@ async def info_page(request: Request):
     )
 
 
-@router.get("/tree", response_class=HTMLResponse)
-async def tree_page(request: Request):
-    """Раздел downloads: дерево скачанных страниц с вложенностью."""
+async def _render_tree(request: Request, selected_id: str | None = None):
+    """Дерево downloads слева + (если выбрана) содержимое страницы справа."""
     roots = build_tree(downloads_dir())
+
+    page = None
+    if selected_id:
+        data = load_page_json(selected_id)
+        if data is not None:
+            body = (data.get("body") or {}).get("storage")
+            page = {
+                "id": str(data.get("id") or selected_id),
+                "title": data.get("title") or f"page_{selected_id}",
+                "version": data.get("version"),
+                "last_modified": data.get("last_modified"),
+                "attachments": data.get("attachments") or [],
+                "body_html": render_storage(body, selected_id, await title_to_id_map()),
+            }
+
     return templates.TemplateResponse(
         request,
         "tree.html",
-        {"roots": roots, "task": manager.snapshot()},
+        {
+            "roots": roots,
+            "task": manager.snapshot(),
+            "page": page,
+            "selected": str(selected_id) if selected_id else None,
+        },
     )
+
+
+@router.get("/tree", response_class=HTMLResponse)
+async def tree_page(request: Request):
+    """Раздел downloads: дерево скачанных страниц."""
+    return await _render_tree(request)
+
+
+@router.get("/tree/{page_id}", response_class=HTMLResponse)
+async def tree_page_view(request: Request, page_id: str):
+    """Раздел downloads: содержимое выбранной страницы."""
+    return await _render_tree(request, page_id)
+
+
+@router.get("/files/{page_id}/{filename}")
+async def page_file(page_id: str, filename: str):
+    """Отдаёт вложение скачанной страницы (картинки в теле)."""
+    base = (downloads_dir() / f"page_{page_id}" / "files").resolve()
+    target = (base / filename).resolve()
+    if base not in target.parents or not target.is_file():
+        raise HTTPException(status_code=404)
+    return FileResponse(target)
 
 
 def _task_fragment(request: Request) -> HTMLResponse:
