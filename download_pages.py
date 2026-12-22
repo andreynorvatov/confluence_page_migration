@@ -1,21 +1,26 @@
 """
-Асинхронный скрипт для скачивания страниц из Confluence, требующих обновления.
-Получает список страниц с needs_update==1 из БД, скачивает их локально и обновляет БД.
+Асинхронный скрипт для скачивания страниц из Confluence.
+
+Режимы (через main.py или напрямую):
+  uv run main.py download <PAGE_ID>  — скачать одну страницу по ID
+  uv run main.py download            — скачать страницы с needs_update=1; если таких нет,
+                                       скачать все страницы (а при пустой БД — обойти источник)
+
+Содержимое страницы и вложения сохраняются в downloads/page_<ID>/.
 """
 
 import json
 import asyncio
 import aiohttp
+import random
+import sys
 from datetime import datetime
 from pathlib import Path
-from dotenv import load_dotenv
 from atlassian import Confluence
-import random
 
-import os
-import sys
-
-from db_async import AsyncDatabase, ConfluencePage
+from db import AsyncDatabase, ConfluencePage
+from config import load_confluence_config, parse_cookies, build_confluence, DOWNLOADS_DIR, SPACE_KEY, ROOT_PAGE_ID
+from check_pages import get_pages_tree_async
 
 
 async def retry_with_backoff(
@@ -29,7 +34,7 @@ async def retry_with_backoff(
 ) -> any:
     """
     Выполняет функцию с ретраями и экспоненциальной задержкой.
-    
+
     Args:
         func: Асинхронная функция для выполнения
         max_retries: Максимальное количество попыток
@@ -38,42 +43,31 @@ async def retry_with_backoff(
         exponential_base: База экспоненты для задержки
         jitter: Добавлять случайную задержку для предотвращения thundering herd
         retryable_exceptions: Кортеж исключений, при которых делать retry
-    
+
     Returns:
         Результат выполнения функции
     """
     last_exception = None
-    
+
     for attempt in range(max_retries + 1):
         try:
             return await func()
         except retryable_exceptions as e:
             last_exception = e
-            
+
             if attempt < max_retries:
                 # Рассчитываем задержку
                 delay = min(base_delay * (exponential_base ** attempt), max_delay)
                 if jitter:
                     delay = delay * (0.5 + random.random())
-                
+
                 print(f"  ⚠ Ошибка (попытка {attempt + 1}/{max_retries + 1}): {e}")
                 print(f"  ⟳ Повтор через {delay:.2f}с...")
                 await asyncio.sleep(delay)
             else:
                 print(f"  ✗ Превышено количество попыток ({max_retries + 1})")
-    
+
     raise last_exception
-
-
-def load_confluence_config() -> dict:
-    """Загружает конфигурацию Confluence из .env файла."""
-    env_path = Path(__file__).parent / ".env"
-    load_dotenv(dotenv_path=env_path)
-
-    return {
-        "url": os.getenv("CONFLUENCE_URL"),
-        "cookie": os.getenv("CONFLUENCE_COOKIE"),
-    }
 
 
 async def download_attachment(
@@ -114,11 +108,11 @@ async def download_attachment(
 
             file_path = attachments_dir / filename
             content = await response.read()
-            
+
             # Проверяем, что контент не пустой
             if not content:
                 raise aiohttp.ClientError(f"Получен пустой файл для {filename}")
-            
+
             with open(file_path, "wb") as f:
                 f.write(content)
 
@@ -144,20 +138,27 @@ async def download_page(
     output_dir: str = "downloads"
 ) -> dict:
     """Скачивает страницу из Confluence со всеми вложениями."""
-    
+
     async def _get_page():
-        return confluence.get_page_by_id(page_id, expand="body.storage,version,space,ancestors")
-    
+        return await asyncio.to_thread(
+            confluence.get_page_by_id,
+            page_id,
+            expand="body.storage,version,space,ancestors",
+        )
+
     async def _get_attachments():
-        return confluence.get(f"rest/api/content/{page_id}/child/attachment")
-    
+        return await asyncio.to_thread(
+            confluence.get,
+            f"rest/api/content/{page_id}/child/attachment",
+        )
+
     # Получаем страницу с ретраями
     page = await retry_with_backoff(
         _get_page,
         max_retries=3,
         retryable_exceptions=(aiohttp.ClientError, asyncio.TimeoutError, Exception)
     )
-    
+
     # Получаем вложения с ретраями
     attachments = await retry_with_backoff(
         _get_attachments,
@@ -248,10 +249,11 @@ async def process_page(
         # Обновляем last_edited_date из last_modified в JSON
         page.last_edited_date = page_data.get("last_modified")
 
-        # Обновляем БД
+        # Обновляем БД: локальная копия теперь актуальна → снимаем needs_update
         page.last_sync_date = datetime.now().isoformat()
         page.update_attempts = 0
         page.last_update_error = None
+        page.needs_update = False          # фикс: раньше флаг оставался True
         page.space_key = original_space_key  # Сохраняем оригинальный space_key
         page.page_url = original_page_url    # Сохраняем оригинальный page_url
         await db.update_page(page)
@@ -272,7 +274,7 @@ async def process_page(
         return False
 
 
-async def main():
+async def main(page_id: str = None):
     """Основная функция."""
     # Загрузка конфигурации
     config = load_confluence_config()
@@ -281,34 +283,67 @@ async def main():
         print("Ошибка: укажите CONFLUENCE_URL и CONFLUENCE_COOKIE в .env")
         return
 
-    # Инициализация БД
-    db = AsyncDatabase()
-    await db._init_db()
-
-    # Получаем страницы, требующие обновления
-    pages = await db.get_pages_needing_update()
-
-    if not pages:
-        print("Нет страниц, требующих обновления (needs_update=1)")
-        return
-
-    print(f"Найдено страниц для обновления: {len(pages)}")
+    # Разбираем строку Cookie в словарь
+    cookies = parse_cookies(config["cookie"])
 
     # Инициализация Confluence
-    confluence = Confluence(
+    confluence = build_confluence(
         url=config["url"],
-        cookies={"seraph.confluence": config["cookie"]},
+        cookies=cookies,
         cloud=False
     )
 
     # Создаем директорию для загрузок
-    output_dir = Path(__file__).parent / "downloads"
+    output_dir = Path(__file__).parent / DOWNLOADS_DIR
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Асинхронно скачиваем страницы с cookie для аутентификации
-    async with aiohttp.ClientSession(
-        cookies={"seraph.confluence": config["cookie"]}
-    ) as session:
+    # Режим: одна страница по ID или батч из БД
+    page_id_arg = page_id.strip() if page_id else None
+
+    async with aiohttp.ClientSession(cookies=cookies) as session:
+
+        if page_id_arg:
+            # Одиночный режим: скачать конкретную страницу, БД не требуется
+            print(f"Скачивание одной страницы (ID: {page_id_arg})")
+            try:
+                await download_page(session, confluence, page_id_arg, str(output_dir))
+            except Exception as e:
+                print(f"Ошибка: {e}")
+            return
+
+        # Батч-режим: страницы, требующие обновления
+        db = AsyncDatabase()
+        await db._init_db()
+
+        pages = await db.get_pages_needing_update()
+
+        if pages:
+            print(f"Найдено страниц для обновления: {len(pages)}")
+        else:
+            # Ничего не помечено — скачиваем все известные страницы.
+            # Если БД пуста, сначала обходим пространство источника и наполняем БД.
+            pages = await db.get_all_pages()
+
+            if not pages:
+                print("БД пуста — получаю список страниц из источника...")
+                tree = await get_pages_tree_async(config, SPACE_KEY.upper(), ROOT_PAGE_ID)
+                for page_info in tree:
+                    await db.upsert_page(ConfluencePage(
+                        page_id=str(page_info["id"]),
+                        page_title=page_info["title"],
+                        last_edited_date=page_info["last_modified"],
+                        space_key=SPACE_KEY.upper(),
+                        page_url=page_info.get("url"),
+                        last_sync_date=None,
+                    ))
+                pages = await db.get_all_pages()
+
+            if not pages:
+                print("Страницы не найдены")
+                return
+
+            print(f"Скачиваю все страницы: {len(pages)}")
+
         tasks = [
             process_page(session, confluence, db, page, str(output_dir))
             for page in pages
@@ -328,4 +363,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else None))

@@ -1,46 +1,34 @@
 """
 Асинхронный скрипт для загрузки страниц в Confluence.
-Обрабатывает все страницы и папки из downloads, обновляет БД с last_modified из JSON.
+
+Режимы (через main.py или напрямую):
+  uv run main.py upload <PATH_TO_JSON>  — залить одну страницу
+  uv run main.py upload                 — залить все страницы из downloads/
+
+Блокирующие вызовы atlassian-python-api выполняются в пуле потоков (asyncio.to_thread),
+поэтому страницы реально загружаются параллельно.
 """
 
 import json
 import asyncio
-import aiohttp
+import sys
+import os
 from datetime import datetime
 from pathlib import Path
-from dotenv import load_dotenv
 from atlassian import Confluence
 
-import os
-
-from db_async import AsyncDatabase, ConfluencePage
-
-
-# ==================== НАСТРОЙКИ ====================
-
-# Ключ целевого пространства
-TARGET_SPACE = "Lanit"
-
-# Папка с загруженными страницами
-DOWNLOADS_DIR = "downloads"
-
-# ================================================
-
-
-def load_confluence_config() -> dict:
-    """Загружает конфигурацию из .env файла."""
-    env_path = Path(__file__).parent / ".env"
-    load_dotenv(dotenv_path=env_path)
-
-    return {
-        "target_url": os.getenv("TARGET_CONFLUENCE_URL"),
-        "target_username": os.getenv("TARGET_CONFLUENCE_USERNAME"),
-        "target_token": os.getenv("TARGET_CONFLUENCE_TOKEN"),
-    }
+from db import AsyncDatabase, ConfluencePage
+from config import (
+    load_target_confluence_config,
+    parse_cookies,
+    build_confluence,
+    TARGET_SPACE,
+    PARENT_ID,
+    DOWNLOADS_DIR,
+)
 
 
 async def upload_page_async(
-    session: aiohttp.ClientSession,
     confluence: Confluence,
     db: AsyncDatabase,
     file_path: str,
@@ -50,7 +38,7 @@ async def upload_page_async(
 ) -> dict:
     """
     Асинхронно загружает страницу в Confluence с вложениями.
-    
+
     Если страница с таким заголовком уже существует в пространстве,
     её контент будет обновлён.
     """
@@ -63,7 +51,9 @@ async def upload_page_async(
 
     try:
         # Проверяем существование страницы
-        existing_page = confluence.get_page_by_title(space=target_space, title=title)
+        existing_page = await asyncio.to_thread(
+            confluence.get_page_by_title, space=target_space, title=title
+        )
 
         if existing_page:
             # Обновляем существующую страницу
@@ -76,7 +66,8 @@ async def upload_page_async(
                 if ancestors:
                     update_parent_id = ancestors[-1].get("id") if isinstance(ancestors[-1], dict) else None
 
-            confluence.update_page(
+            await asyncio.to_thread(
+                confluence.update_page,
                 page_id=page_id,
                 title=title,
                 body=page_data["body"]["storage"],
@@ -87,7 +78,8 @@ async def upload_page_async(
             new_page = existing_page
         else:
             # Создаём новую страницу
-            new_page = confluence.create_page(
+            new_page = await asyncio.to_thread(
+                confluence.create_page,
                 space=target_space,
                 title=title,
                 body=page_data["body"]["storage"],
@@ -113,7 +105,8 @@ async def upload_page_async(
                     continue
 
                 try:
-                    confluence.attach_file(
+                    await asyncio.to_thread(
+                        confluence.attach_file,
                         filename=src_file,
                         name=filename,
                         content_type=attachment.get("mediaType", "application/octet-stream"),
@@ -168,7 +161,6 @@ async def upload_page_async(
 
 
 async def process_page_file(
-    session: aiohttp.ClientSession,
     confluence: Confluence,
     db: AsyncDatabase,
     json_file: Path,
@@ -186,7 +178,6 @@ async def process_page_file(
             page_data = json.load(f)
 
         result = await upload_page_async(
-            session,
             confluence,
             db,
             str(json_file),
@@ -220,17 +211,13 @@ def find_all_page_json_files(downloads_dir: Path) -> list[Path]:
     return json_files
 
 
-async def main():
+async def main(page_file: str = None):
     """Основная функция."""
     # Загрузка конфигурации
-    config = load_confluence_config()
+    config = load_target_confluence_config()
 
     if not config["target_url"]:
         print("Ошибка: не указан TARGET_CONFLUENCE_URL в .env")
-        return
-
-    if not config.get("target_username") or not config.get("target_token"):
-        print("Ошибка: укажите TARGET_CONFLUENCE_USERNAME и TARGET_CONFLUENCE_TOKEN в .env")
         return
 
     # Инициализация БД
@@ -238,31 +225,44 @@ async def main():
     await db._init_db()
 
     # Инициализация целевого Confluence
-    confluence = Confluence(
-        url=config["target_url"],
-        username=config["target_username"],
-        password=config["target_token"],
-        cloud=True,
-    )
+    if config.get("target_cookie"):
+        # Server / Data Center — авторизация по cookie
+        confluence = build_confluence(
+            url=config["target_url"],
+            cookies=parse_cookies(config["target_cookie"]),
+            cloud=False,
+        )
+    elif config.get("target_username") and config.get("target_token"):
+        # Atlassian Cloud — авторизация по username/token
+        confluence = build_confluence(
+            url=config["target_url"],
+            username=config["target_username"],
+            password=config["target_token"],
+            cloud=True,
+        )
+    else:
+        print("Ошибка: укажите TARGET_CONFLUENCE_COOKIE или TARGET_CONFLUENCE_USERNAME и TARGET_CONFLUENCE_TOKEN в .env")
+        return
 
-    # Находим все JSON-файлы страниц
-    downloads_path = Path(__file__).parent / DOWNLOADS_DIR
-    json_files = find_all_page_json_files(downloads_path)
+    # Режим: один файл или все из downloads/
+    if page_file:
+        json_files = [Path(page_file)]
+    else:
+        downloads_path = Path(__file__).parent / DOWNLOADS_DIR
+        json_files = find_all_page_json_files(downloads_path)
 
     if not json_files:
-        print(f"Нет JSON-файлов страниц в папке {DOWNLOADS_DIR}")
+        print(f"Нет JSON-файлов страниц для загрузки")
         return
 
     print(f"Найдено страниц для загрузки: {len(json_files)}")
 
-    # Создаем HTTP-сессию для асинхронных операций
-    async with aiohttp.ClientSession() as session:
-        # Обрабатываем все страницы асинхронно
-        tasks = [
-            process_page_file(session, confluence, db, json_file, TARGET_SPACE, parent_id=None)
-            for json_file in json_files
-        ]
-        results = await asyncio.gather(*tasks)
+    # Обрабатываем все страницы параллельно
+    tasks = [
+        process_page_file(confluence, db, json_file, TARGET_SPACE, parent_id=PARENT_ID)
+        for json_file in json_files
+    ]
+    results = await asyncio.gather(*tasks)
 
     # Вывод результатов
     success_count = sum(1 for r in results if r.get("success"))
@@ -285,4 +285,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else None))
