@@ -96,6 +96,40 @@ table.raw td.empty { text-align: center; color: var(--muted); padding: 20px; }
 
 .task-status { margin-bottom: 16px; }
 
+.pageid-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.pageid-box label { color: var(--muted); font-size: 13px; }
+
+.pageid-box input {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: inherit;
+  width: 200px;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.btn-primary:hover { filter: brightness(1.08); }
+
 .chip.err { border-color: #e5484d; color: #e5484d; }
 
 .muted { color: var(--muted); }

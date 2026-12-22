@@ -304,6 +304,40 @@ async def process_page(
         return False
 
 
+async def _download_pages(
+    session: aiohttp.ClientSession,
+    confluence: Confluence,
+    db: AsyncDatabase,
+    pages: list[ConfluencePage],
+    output_dir,
+    progress: Progress,
+) -> RunResult:
+    """Скачивает пачку страниц, инкрементируя прогресс по мере завершения."""
+    progress.set_total(len(pages))
+    tasks = [
+        process_page(session, confluence, db, page, str(output_dir), progress)
+        for page in pages
+    ]
+    results = await run_batch(tasks, progress)
+
+    success_count = sum(1 for r in results if r)
+    error_count = len(results) - success_count
+
+    progress.log("\n" + "=" * 60)
+    progress.log("РЕЗУЛЬТАТЫ")
+    progress.log("=" * 60)
+    progress.log(f"Всего обработано: {len(pages)}")
+    progress.log(f"Успешно: {success_count}")
+    progress.log(f"С ошибками: {error_count}")
+
+    return RunResult(
+        ok=error_count == 0,
+        total=len(pages),
+        success=success_count,
+        errors=[f"{p.page_id}: {p.last_update_error}" for p in pages if p.last_update_error],
+    )
+
+
 async def run_download(page_id: str | None = None, progress: Progress | None = None) -> RunResult:
     """
     Тело команды `download`.
@@ -392,31 +426,60 @@ async def run_download(page_id: str | None = None, progress: Progress | None = N
 
             progress.log(f"Скачиваю все страницы: {len(pages)}")
 
-        progress.set_total(len(pages))
+        return await _download_pages(session, confluence, db, pages, output_dir, progress)
 
-        tasks = [
-            process_page(session, confluence, db, page, str(output_dir), progress)
-            for page in pages
-        ]
-        results = await run_batch(tasks, progress)
 
-    # Вывод результатов
-    success_count = sum(1 for r in results if r)
-    error_count = len(results) - success_count
+async def run_download_tree(root_page_id: str, progress: Progress | None = None) -> RunResult:
+    """
+    Обходит источник от `root_page_id` и скачивает найденные страницы,
+    включая все вложенные.
+    """
+    progress = progress or DEFAULT_PROGRESS
 
-    progress.log("\n" + "=" * 60)
-    progress.log("РЕЗУЛЬТАТЫ")
-    progress.log("=" * 60)
-    progress.log(f"Всего обработано: {len(pages)}")
-    progress.log(f"Успешно: {success_count}")
-    progress.log(f"С ошибками: {error_count}")
+    config = load_confluence_config()
+    if not all([config["url"], config["cookie"]]):
+        progress.log("Ошибка: укажите CONFLUENCE_URL и CONFLUENCE_COOKIE в .env")
+        return RunResult(ok=False, errors=["Не заданы CONFLUENCE_URL / CONFLUENCE_COOKIE"])
 
-    return RunResult(
-        ok=error_count == 0,
-        total=len(pages),
-        success=success_count,
-        errors=[f"{p.page_id}: {p.last_update_error}" for p in pages if p.last_update_error],
-    )
+    root_page_id = str(root_page_id).strip()
+    if not root_page_id:
+        msg = "Не указан pageId"
+        progress.log(f"Ошибка: {msg}")
+        return RunResult(ok=False, errors=[msg])
+
+    cookies = parse_cookies(config["cookie"])
+    confluence = build_confluence(url=config["url"], cookies=cookies, cloud=False)
+
+    output_dir = PROJECT_ROOT / DOWNLOADS_DIR
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    db = AsyncDatabase()
+    await db._init_db()
+
+    async with aiohttp.ClientSession(cookies=cookies) as session:
+        progress.log(f"Обход источника от страницы {root_page_id} (включая вложенные)...")
+        tree = await get_pages_tree_async(config, SPACE_KEY.upper(), root_page_id, progress)
+
+        if not tree:
+            msg = "Страницы не найдены — проверьте pageId, доступ и креды источника"
+            progress.log(msg)
+            return RunResult(ok=False, errors=[msg])
+
+        progress.log(f"Найдено страниц (с вложенными): {len(tree)}")
+
+        pages = []
+        for info in tree:
+            page = ConfluencePage(
+                page_id=str(info["id"]),
+                page_title=info["title"],
+                last_edited_date=info["last_modified"],
+                space_key=SPACE_KEY or None,
+                page_url=info.get("url"),
+            )
+            await db.upsert_page(page)
+            pages.append(page)
+
+        return await _download_pages(session, confluence, db, pages, output_dir, progress)
 
 
 async def main(page_id: str = None):

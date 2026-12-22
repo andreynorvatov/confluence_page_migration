@@ -1,11 +1,20 @@
 {% extends "base.html" %}
-{% block title %}Инфо — Confluence Migration{% endblock %}
+{% block title %}Администрирование — Confluence Migration{% endblock %}
 {% block nav_info %}active{% endblock %}
 
 {% block content %}
-<h1>Инфо</h1>
+<h1>Администрирование</h1>
 
 {% include "_task_status.html" %}
+
+<div class="pageid-box">
+  <label for="tree-root">Скачать страницу со всеми вложенными — pageId:</label>
+  <input id="tree-root" type="text" inputmode="numeric" placeholder="например 703206430">
+  <button class="btn-primary"
+          hx-post="/tasks/download-tree"
+          hx-vals='js:{root_page_id: document.getElementById("tree-root").value}'
+          hx-target="#task" hx-swap="outerHTML">Скачать с вложенными</button>
+</div>
 
 <div class="summary">
   <span class="chip">Всего: <b>{{ summary.total }}</b></span>

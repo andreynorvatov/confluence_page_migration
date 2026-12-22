@@ -8,14 +8,14 @@
 import json
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from confluence_migration.db import AsyncDatabase
 from confluence_migration.config import PROJECT_ROOT, DOWNLOADS_DIR
 from confluence_migration.check_pages import run_check
-from confluence_migration.download_pages import run_download
+from confluence_migration.download_pages import run_download, run_download_tree
 from confluence_migration.upload_pages import run_upload
 
 from .tasks import manager
@@ -174,6 +174,14 @@ async def task_download(request: Request):
 async def task_upload(request: Request):
     """Запустить глобальный `upload` (всё из downloads/)."""
     manager.start("upload", lambda progress: run_upload(None, progress))
+    return _task_fragment(request)
+
+
+@router.post("/tasks/download-tree", response_class=HTMLResponse)
+async def task_download_tree(request: Request, root_page_id: str = Form("")):
+    """Скачать страницу с указанным pageId вместе со всеми вложенными."""
+    root_page_id = (root_page_id or "").strip()
+    manager.start("download", lambda progress: run_download_tree(root_page_id, progress))
     return _task_fragment(request)
 
 
