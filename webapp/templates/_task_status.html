@@ -1,10 +1,13 @@
-<div id="task"{% if task.running %} hx-get="/tasks/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+{% set compact = task_compact | default(false) %}
+<div id="task"{% if task.running %} hx-get="/tasks/status{% if compact %}?compact=1{% endif %}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if not compact %}
   <div class="actions">
     <button hx-post="/tasks/check" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Check</button>
     <button hx-post="/tasks/download" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Download</button>
     <button hx-post="/tasks/upload" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Upload</button>
     {% if task.running %}<span class="chip">идёт…</span>{% endif %}
   </div>
+  {% endif %}
 
   {% if task.status != "idle" %}
   <div class="task-status">
@@ -15,6 +18,9 @@
     </div>
     <pre class="log">{% for line in task.lines %}{{ line }}
 {% endfor %}</pre>
+    {% if compact and task.status == "done" %}
+    <button class="btn-primary" onclick="location.reload()">Обновить страницу</button>
+    {% endif %}
   </div>
   {% endif %}
 </div>

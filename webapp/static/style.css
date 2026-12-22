@@ -142,7 +142,8 @@ ul.menu-tree ul { list-style: none; border-left: 1px dashed var(--line); padding
 a.mt-node { color: var(--fg); text-decoration: none; }
 a.mt-node:hover { background: #f0f2f5; color: var(--accent); }
 a.mt-node.sel { background: #e8f0fe; color: var(--accent); font-weight: 600; }
-span.mt-node { color: var(--muted); }
+a.mt-node.undl { color: var(--muted); }
+a.mt-node.undl:hover { color: var(--accent); }
 
 .row-actions { margin: 0; white-space: nowrap; }
 
