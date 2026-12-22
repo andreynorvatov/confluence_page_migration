@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from confluence_migration.db import AsyncDatabase
-from confluence_migration.config import PROJECT_ROOT, DOWNLOADS_DIR
+from confluence_migration.config import PROJECT_ROOT, DOWNLOADS_DIR, SOURCE_URL
 from confluence_migration.check_pages import run_check
 from confluence_migration.download_pages import run_download, run_download_tree
 from confluence_migration.upload_pages import run_upload
@@ -85,6 +85,20 @@ async def position_map() -> dict[str, int]:
     }
 
 
+async def source_page_url(page_id: str) -> str | None:
+    """Ссылка на страницу в исходном Confluence."""
+    db = AsyncDatabase()
+    await db._init_db()
+    async with db.get_connection() as conn:
+        cursor = await conn.execute("SELECT page_url FROM pages WHERE page_id = ?", (str(page_id),))
+        row = await cursor.fetchone()
+    if row and row[0]:
+        return row[0]
+    if SOURCE_URL:
+        return f"{SOURCE_URL}/pages/viewpage.action?pageId={page_id}"
+    return None
+
+
 def get_summary(rows: list[dict]) -> dict:
     """Сводка по страницам: всего / скачано / изменилось / с ошибками / время check."""
     dl = downloads_dir()
@@ -141,6 +155,7 @@ async def page_view(request: Request, page_id: str):
             "page": page,
             "missing": data is None,
             "selected": str(page_id),
+            "source_url": await source_page_url(page_id),
         },
     )
 
