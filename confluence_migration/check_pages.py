@@ -8,7 +8,7 @@ import time
 import aiohttp
 
 from .db import AsyncDatabase, ConfluencePage
-from .progress import Progress, DEFAULT_PROGRESS
+from .progress import Progress, DEFAULT_PROGRESS, RunResult
 from .config import (
     load_confluence_config,
     parse_cookies,
@@ -229,8 +229,10 @@ async def check_pages_async(config: dict, db: AsyncDatabase, space_key: str, roo
     if error_pages:
         db.print_pages_table(error_pages, "С ошибками")
 
+    return len(confluence_pages)
 
-async def run_check(progress: Progress | None = None) -> None:
+
+async def run_check(progress: Progress | None = None) -> RunResult:
     """Тело команды `check`: обход источника, upsert в БД, пометка изменившихся."""
     progress = progress or DEFAULT_PROGRESS
     config = load_confluence_config()
@@ -238,11 +240,11 @@ async def run_check(progress: Progress | None = None) -> None:
     # Проверка конфигурации
     if not config.get("url"):
         progress.log("Ошибка: не указан CONFLUENCE_URL в .env")
-        return
+        return RunResult(ok=False, errors=["Не указан CONFLUENCE_URL"])
 
     if not config.get("cookie") and not (config.get("username") and config.get("token")):
         progress.log("Ошибка: укажите CONFLUENCE_COOKIE или CONFLUENCE_USERNAME и CONFLUENCE_TOKEN в .env")
-        return
+        return RunResult(ok=False, errors=["Не заданы креды источника"])
 
     # Инициализируем базу данных
     db = AsyncDatabase()
@@ -251,13 +253,27 @@ async def run_check(progress: Progress | None = None) -> None:
     # Замер времени выполнения
     start_time = time.perf_counter()
 
+    found: int | None = None
+    error: str | None = None
     try:
-        await check_pages_async(config, db, SPACE_KEY.upper(), ROOT_PAGE_ID or None, progress)
+        found = await check_pages_async(config, db, SPACE_KEY.upper(), ROOT_PAGE_ID or None, progress)
     except Exception as e:
+        error = str(e)
         progress.log(f"Ошибка: {e}")
 
     elapsed_time = time.perf_counter() - start_time
     progress.log(f"\n⏱ Время выполнения: {elapsed_time:.2f} сек")
+
+    if error:
+        return RunResult(ok=False, total=found or 0, errors=[error])
+
+    if not found:
+        # Ничего не нашли (или не смогли достучаться: 401/сеть) — это не успех.
+        message = "Страницы не найдены — проверьте доступ и креды источника"
+        progress.log(message)
+        return RunResult(ok=False, total=0, errors=[message])
+
+    return RunResult(ok=True, total=found, success=found)
 
 
 async def main():

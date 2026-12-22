@@ -18,8 +18,7 @@ from pathlib import Path
 from atlassian import Confluence
 
 from .db import AsyncDatabase, ConfluencePage
-from .progress import Progress, DEFAULT_PROGRESS
-from .download_pages import RunResult
+from .progress import Progress, DEFAULT_PROGRESS, RunResult, run_batch
 from .config import (
     load_target_confluence_config,
     parse_cookies,
@@ -279,10 +278,7 @@ async def run_upload(page_file: str | None = None, progress: Progress | None = N
         process_page_file(confluence, db, json_file, TARGET_SPACE, PARENT_ID, progress)
         for json_file in json_files
     ]
-    results = await asyncio.gather(*tasks)
-
-    for _ in results:
-        progress.advance()
+    results = await run_batch(tasks, progress)
 
     # Вывод результатов
     success_count = sum(1 for r in results if r.get("success"))

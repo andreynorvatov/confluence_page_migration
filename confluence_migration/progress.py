@@ -6,6 +6,19 @@
 строки лога и счётчик `X из Y`.
 """
 
+import asyncio
+from dataclasses import dataclass, field
+
+
+@dataclass
+class RunResult:
+    """Результат прогона команды ядра."""
+
+    ok: bool
+    total: int = 0
+    success: int = 0
+    errors: list[str] = field(default_factory=list)
+
 
 class Progress:
     """Интерфейс прогресса: строка лога + счётчик."""
@@ -37,3 +50,19 @@ class PrintProgress(Progress):
 
 
 DEFAULT_PROGRESS: Progress = PrintProgress()
+
+
+async def run_batch(coros, progress: Progress) -> list:
+    """
+    Выполняет пачку корутин, инкрементируя счётчик прогресса по мере
+    завершения каждой (а не разом в конце — иначе `X из Y` стоит на нуле
+    весь прогон).
+
+    Порядок результатов — по завершению; для подсчёта успехов/ошибок он
+    не важен.
+    """
+    results = []
+    for future in asyncio.as_completed(coros):
+        results.append(await future)
+        progress.advance()
+    return results

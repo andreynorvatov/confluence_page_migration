@@ -63,7 +63,7 @@ def build_tree(downloads_dir: Path) -> list[TreeNode]:
         if not page_dir.is_dir():
             continue
         data = _read_page_json(page_dir)
-        if not data:
+        if not isinstance(data, dict):
             continue
 
         page_id = data.get("id")
@@ -72,8 +72,14 @@ def build_tree(downloads_dir: Path) -> list[TreeNode]:
         page_id = str(page_id)
         node = ensure(page_id, data.get("title"), True)
 
+        ancestors = data.get("ancestors") or []
+        if not isinstance(ancestors, list):
+            ancestors = []
+
         prev: TreeNode | None = None
-        for ancestor in data.get("ancestors") or []:
+        for ancestor in ancestors:
+            if not isinstance(ancestor, dict):
+                continue
             anc_id = ancestor.get("id")
             if not anc_id:
                 continue

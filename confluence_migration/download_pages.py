@@ -14,13 +14,12 @@ import asyncio
 import aiohttp
 import random
 import sys
-from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from atlassian import Confluence
 
 from .db import AsyncDatabase, ConfluencePage
-from .progress import Progress, DEFAULT_PROGRESS
+from .progress import Progress, DEFAULT_PROGRESS, RunResult, run_batch
 from .config import (
     load_confluence_config,
     parse_cookies,
@@ -31,16 +30,6 @@ from .config import (
     PROJECT_ROOT,
 )
 from .check_pages import get_pages_tree_async
-
-
-@dataclass
-class RunResult:
-    """Результат прогона команды ядра."""
-
-    ok: bool
-    total: int = 0
-    success: int = 0
-    errors: list[str] = field(default_factory=list)
 
 
 async def retry_with_backoff(
@@ -409,10 +398,7 @@ async def run_download(page_id: str | None = None, progress: Progress | None = N
             process_page(session, confluence, db, page, str(output_dir), progress)
             for page in pages
         ]
-        results = await asyncio.gather(*tasks)
-
-        for r in results:
-            progress.advance()
+        results = await run_batch(tasks, progress)
 
     # Вывод результатов
     success_count = sum(1 for r in results if r)
