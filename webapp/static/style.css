@@ -90,6 +90,13 @@ table.raw th, table.raw td {
 }
 
 table.raw th { background: #f0f2f5; position: sticky; top: 0; font-weight: 600; }
+table.raw th.sortable { cursor: pointer; user-select: none; }
+table.raw th.sortable:hover { background: #e6eaf0; }
+table.raw th.asc::after { content: " ▲"; color: var(--accent); font-size: 10px; }
+table.raw th.desc::after { content: " ▼"; color: var(--accent); font-size: 10px; }
+table.raw td a { color: var(--accent); text-decoration: none; }
+table.raw td a:hover { text-decoration: underline; }
+.table-hint { font-size: 12px; margin: 0 0 8px; }
 table.raw tr:hover td { background: #fafbfc; }
 table.raw td.empty { text-align: center; color: var(--muted); padding: 20px; }
 

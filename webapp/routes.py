@@ -6,6 +6,7 @@
 """
 
 import json
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -24,6 +25,47 @@ from .render import render_storage
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+
+def _short_dt(value):
+    """Дата в вид `ГГГГ-ММ-ДД ЧЧ:ММ:СС` (без микросекунд и зоны)."""
+    if not value:
+        return value
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    return dt.strftime("%Y-%m-%d %H:%M:%S")
+
+
+templates.env.filters["shortdt"] = _short_dt
+
+# Колонки-даты в таблице `pages` (для сокращённого вывода).
+DATE_COLUMNS = {"last_edited_date", "last_check_date", "last_sync_date"}
+
+
+def human_size(size: int) -> str:
+    """Байты в человекочитаемый вид."""
+    value = float(size)
+    for unit in ("Б", "КБ", "МБ", "ГБ", "ТБ"):
+        if value < 1024 or unit == "ТБ":
+            return f"{value:.0f} {unit}" if unit == "Б" else f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} ТБ"
+
+
+def dir_size(path: Path) -> int:
+    """Суммарный размер файлов в каталоге."""
+    total = 0
+    if not path.exists():
+        return 0
+    for item in path.rglob("*"):
+        if item.is_file():
+            try:
+                total += item.stat().st_size
+            except OSError:
+                pass
+    return total
 
 # Колонки таблицы `pages` — как есть, в порядке схемы.
 PAGES_COLUMNS = [
@@ -100,14 +142,21 @@ async def source_page_url(page_id: str) -> str | None:
 
 
 def get_summary(rows: list[dict]) -> dict:
-    """Сводка по страницам: всего / скачано / изменилось / с ошибками / время check."""
+    """Сводка по страницам: всего / скачано / изменилось / с ошибками / дата check / объём."""
     dl = downloads_dir()
+    downloads_bytes = dir_size(dl)
+    db_path = Path(PROJECT_ROOT) / "confluence_pages.db"
+    db_bytes = db_path.stat().st_size if db_path.exists() else 0
+    total_bytes = downloads_bytes + db_bytes
     return {
         "total": len(rows),
         "downloaded": sum(1 for r in rows if (dl / f"page_{r['page_id']}").is_dir()),
         "needs_update": sum(1 for r in rows if r["needs_update"]),
         "errors": sum(1 for r in rows if r["last_update_error"]),
         "last_check": max((r["last_check_date"] or "" for r in rows), default=""),
+        "size": total_bytes,
+        "size_human": human_size(total_bytes),
+        "size_breakdown": f"скачанные страницы: {human_size(downloads_bytes)}, база: {human_size(db_bytes)}",
     }
 
 
@@ -117,6 +166,10 @@ async def info_page(request: Request):
     db = AsyncDatabase()
     await db._init_db()
     rows = await db.get_all_rows_raw(include_deleted=True)
+    for row in rows:
+        row["source_url"] = row.get("page_url") or (
+            f"{SOURCE_URL}/pages/viewpage.action?pageId={row['page_id']}" if SOURCE_URL else None
+        )
     return templates.TemplateResponse(
         request,
         "info.html",
@@ -125,6 +178,7 @@ async def info_page(request: Request):
             "rows": rows,
             "summary": get_summary(rows),
             "columns": PAGES_COLUMNS,
+            "date_columns": DATE_COLUMNS,
             "task": manager.snapshot(),
             "selected": None,
         },

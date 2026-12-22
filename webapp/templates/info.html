@@ -21,14 +21,17 @@
   <span class="chip">Скачано: <b>{{ summary.downloaded }}</b></span>
   <span class="chip">Требуют обновления: <b>{{ summary.needs_update }}</b></span>
   <span class="chip">С ошибками: <b>{{ summary.errors }}</b></span>
-  <span class="chip">Последний check: <b>{{ summary.last_check or "—" }}</b></span>
+  <span class="chip">Последний check: <b>{{ summary.last_check | shortdt if summary.last_check else "—" }}</b></span>
+  <span class="chip" title="{{ summary.size_breakdown }}">Размер данных: <b>{{ summary.size_human }}</b></span>
 </div>
+
+<p class="muted table-hint">Клик по заголовку колонки — сортировка.</p>
 
 <div class="table-wrap">
   <table class="raw">
     <thead>
       <tr>
-        <th class="col-actions">действия</th>
+        <th class="col-actions" data-nosort>действия</th>
         {% for c in columns %}<th>{{ c }}</th>{% endfor %}
       </tr>
     </thead>
@@ -39,7 +42,17 @@
           <button class="mini" hx-post="/pages/{{ row.page_id }}/download" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Скачать</button>
           <button class="mini" hx-post="/pages/{{ row.page_id }}/upload" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Залить</button>
         </td>
-        {% for c in columns %}<td>{{ row[c] if row[c] is not none else "" }}</td>{% endfor %}
+        {% for c in columns %}
+          {% if c == "page_id" %}
+            <td>{% if row.source_url %}<a href="{{ row.source_url }}" target="_blank" rel="noopener">{{ row[c] }}</a>{% else %}{{ row[c] }}{% endif %}</td>
+          {% elif c == "page_title" %}
+            <td>{% if row[c] %}<a href="/page/{{ row.page_id }}">{{ row[c] }}</a>{% endif %}</td>
+          {% elif c in date_columns %}
+            <td>{{ row[c] | shortdt }}</td>
+          {% else %}
+            <td>{{ row[c] if row[c] is not none else "" }}</td>
+          {% endif %}
+        {% endfor %}
       </tr>
       {% else %}
       <tr><td class="empty" colspan="{{ columns|length + 1 }}">Пусто</td></tr>
@@ -47,4 +60,39 @@
     </tbody>
   </table>
 </div>
+
+<script>
+  // Сортировка таблицы по клику на заголовок колонки.
+  (function () {
+    var table = document.querySelector("table.raw");
+    if (!table || !table.tBodies.length) return;
+    var tbody = table.tBodies[0];
+    var headers = Array.prototype.slice.call(table.querySelectorAll("thead th"));
+    headers.forEach(function (th, idx) {
+      if (th.hasAttribute("data-nosort")) return;
+      th.classList.add("sortable");
+      th.addEventListener("click", function () {
+        var dir = th.dataset.dir === "asc" ? "desc" : "asc";
+        headers.forEach(function (t) { delete t.dataset.dir; t.classList.remove("asc", "desc"); });
+        th.dataset.dir = dir;
+        th.classList.add(dir);
+        var rows = Array.prototype.slice.call(tbody.rows).filter(function (r) {
+          return !r.querySelector("td.empty");
+        });
+        rows.sort(function (a, b) {
+          var va = (a.cells[idx] ? a.cells[idx].innerText : "").trim();
+          var vb = (b.cells[idx] ? b.cells[idx].innerText : "").trim();
+          if (va === "" && vb === "") return 0;
+          if (va === "") return 1;   // пустые — всегда в конец
+          if (vb === "") return -1;
+          var na = Number(va.replace(",", "."));
+          var nb = Number(vb.replace(",", "."));
+          var cmp = (!isNaN(na) && !isNaN(nb)) ? na - nb : va.localeCompare(vb, "ru");
+          return dir === "asc" ? cmp : -cmp;
+        });
+        rows.forEach(function (r) { tbody.appendChild(r); });
+      });
+    });
+  })();
+</script>
 {% endblock %}
