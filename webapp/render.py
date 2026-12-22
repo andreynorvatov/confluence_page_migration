@@ -110,7 +110,7 @@ class _StorageRenderer(HTMLParser):
             page_id = self.title_to_id.get(title)
             label = html.escape(title)
             if page_id:
-                self._emit(f'<a class="cf-pagelink" href="/tree/{html.escape(page_id)}">{label}</a>')
+                self._emit(f'<a class="cf-pagelink" href="/page/{html.escape(page_id)}">{label}</a>')
             else:
                 self._emit(label)
             return

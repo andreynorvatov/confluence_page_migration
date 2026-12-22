@@ -137,6 +137,29 @@ class AsyncDatabase:
             rows = await cursor.fetchall()
             return [dict(row) for row in rows]
 
+    async def search_pages(self, query: str, limit: int = 30) -> List[dict]:
+        """Поиск страниц по заголовку и ID (регистронезависимо, включая кириллицу).
+
+        SQLite `LIKE`/`lower()` работают только с ASCII, поэтому регистронезависимость
+        (в т.ч. для русских заголовков) даёт Python-функция `casefold`, подключённая
+        к соединению; `instr` ищет подстроку без wildcard-экранирования.
+        """
+        async with self.get_connection() as conn:
+            await conn.create_function("casefold", 1, lambda s: (s or "").casefold())
+            cursor = await conn.execute(
+                """
+                SELECT page_id, page_title, is_deleted, last_edited_date
+                FROM pages
+                WHERE instr(casefold(page_title), casefold(?)) > 0
+                   OR instr(page_id, ?) > 0
+                ORDER BY casefold(page_title)
+                LIMIT ?
+                """,
+                (query, query, limit),
+            )
+            rows = await cursor.fetchall()
+            return [dict(row) for row in rows]
+
     async def insert_page(self, page: ConfluencePage):
         """Добавляет новую страницу."""
         async with self.get_connection() as conn:

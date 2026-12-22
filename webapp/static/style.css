@@ -5,6 +5,7 @@
   --line: #e2e5ea;
   --card: #ffffff;
   --accent: #2563eb;
+  --topbar-h: 52px;
 }
 
 * { box-sizing: border-box; }
@@ -16,7 +17,71 @@ body {
   font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-.app { display: flex; align-items: stretch; min-height: 100vh; }
+.app { display: flex; align-items: stretch; min-height: calc(100vh - var(--topbar-h)); }
+
+/* --- верхняя панель с поиском --- */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  height: var(--topbar-h);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+
+.search-wrap { position: relative; width: min(560px, 100%); }
+
+.search-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+.search-input:focus { outline: none; border-color: var(--accent); background: var(--card); }
+
+.search-results {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
+  max-height: 60vh;
+  overflow: auto;
+  z-index: 60;
+}
+
+.search-results:empty { display: none; }
+
+.search-list { list-style: none; margin: 0; padding: 4px; }
+
+.search-list li a {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.search-list li a:hover { background: #f0f2f5; }
+
+.search-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-id { font-size: 12px; flex: 0 0 auto; }
+.search-empty { padding: 10px 12px; font-size: 13px; }
 
 .menu {
   flex: 0 0 auto;
@@ -28,8 +93,8 @@ body {
   padding: 12px;
   overflow: auto;
   position: sticky;
-  top: 0;
-  max-height: 100vh;
+  top: var(--topbar-h);
+  max-height: calc(100vh - var(--topbar-h));
 }
 
 .menu-resizer {
@@ -38,8 +103,8 @@ body {
   cursor: col-resize;
   background: transparent;
   position: sticky;
-  top: 0;
-  height: 100vh;
+  top: var(--topbar-h);
+  height: calc(100vh - var(--topbar-h));
 }
 
 .menu-resizer:hover, .menu-resizer.dragging { background: var(--line); }

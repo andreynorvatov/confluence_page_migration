@@ -8,6 +8,15 @@
   <script src="/static/htmx.min.js"></script>
 </head>
 <body>
+  <header class="topbar">
+    <div class="search-wrap">
+      <input class="search-input" type="search" name="q" placeholder="Поиск по страницам…"
+             autocomplete="off" spellcheck="false"
+             hx-get="/search" hx-trigger="input changed delay:250ms, search"
+             hx-target="#search-results" hx-swap="innerHTML">
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </header>
   <div class="app">
     <aside class="menu">
       <div class="brand">Confluence Migration</div>
@@ -84,6 +93,20 @@
       }
       resizer.addEventListener("pointerup", stop);
       resizer.addEventListener("pointercancel", stop);
+    })();
+
+    // Закрываем выпадающий список поиска по Escape и по клику вне поля.
+    (function () {
+      var wrap = document.querySelector(".search-wrap");
+      var input = wrap && wrap.querySelector(".search-input");
+      var box = wrap && wrap.querySelector(".search-results");
+      if (!wrap || !input || !box) return;
+      document.addEventListener("click", function (e) {
+        if (!wrap.contains(e.target)) box.innerHTML = "";
+      });
+      input.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") { box.innerHTML = ""; input.blur(); }
+      });
     })();
   </script>
 </body>

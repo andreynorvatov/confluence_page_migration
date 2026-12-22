@@ -1,0 +1,17 @@
+{% if q %}
+{% if rows %}
+<ul class="search-list">
+  {% for r in rows %}
+  <li>
+    <a href="/page/{{ r.page_id }}">
+      <span class="search-title">{{ r.page_title or "(без названия)" }}</span>
+      <span class="search-id muted">ID {{ r.page_id }}</span>
+      {% if r.is_deleted %}<span class="chip err">удалена</span>{% endif %}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="search-empty muted">Ничего не найдено по «{{ q }}»</div>
+{% endif %}
+{% endif %}

@@ -218,6 +218,18 @@ async def task_status(request: Request):
     return _task_fragment(request)
 
 
+@router.get("/search", response_class=HTMLResponse)
+async def search(request: Request, q: str = ""):
+    """Живой поиск по страницам (заголовок / ID) — фрагмент для топ-бара."""
+    q = (q or "").strip()
+    rows = []
+    if q:
+        db = AsyncDatabase()
+        await db._init_db()
+        rows = await db.search_pages(q, limit=30)
+    return templates.TemplateResponse(request, "_search_results.html", {"q": q, "rows": rows})
+
+
 @router.post("/tasks/update", response_class=HTMLResponse)
 async def task_update(request: Request):
     """Актуализировать всё в области видимости (поддерево root_page_id из config.toml)."""
@@ -237,19 +249,4 @@ async def task_update_tree(request: Request, root_page_id: str = Form("")):
     """Актуализировать поддерево указанной страницы."""
     scope_root = (root_page_id or "").strip()
     manager.start("update", lambda progress: run_update(progress=progress, scope_root=scope_root))
-    return _task_fragment(request)
-
-
-@router.post("/pages/{page_id}/update", response_class=HTMLResponse)
-async def page_update(request: Request, page_id: str):
-    """Актуализировать одну страницу (скачать / обновить / отметить проверенной)."""
-    manager.start("update", lambda progress: run_update(progress=progress, page_id=page_id))
-    return _task_fragment(request)
-
-
-@router.post("/pages/{page_id}/upload", response_class=HTMLResponse)
-async def page_upload(request: Request, page_id: str):
-    """Залить одну страницу в целевой Confluence."""
-    json_path = page_json_path(page_id)
-    manager.start("upload", lambda progress: run_upload(str(json_path), progress))
     return _task_fragment(request)
