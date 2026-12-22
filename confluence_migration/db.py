@@ -102,13 +102,13 @@ class AsyncDatabase:
                 except Exception:
                     pass
 
-    async def get_page(self, page_id: str) -> Optional[ConfluencePage]:
-        """Получает страницу по ID."""
+    async def get_page(self, page_id: str, include_deleted: bool = False) -> Optional[ConfluencePage]:
+        """Получает страницу по ID (по умолчанию удалённые не возвращает)."""
+        query = "SELECT * FROM pages WHERE page_id = ?"
+        if not include_deleted:
+            query += " AND is_deleted = FALSE"
         async with self.get_connection() as conn:
-            cursor = await conn.execute(
-                "SELECT * FROM pages WHERE page_id = ? AND is_deleted = FALSE",
-                (page_id,)
-            )
+            cursor = await conn.execute(query, (page_id,))
             row = await cursor.fetchone()
 
             if row:

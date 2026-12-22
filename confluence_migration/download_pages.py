@@ -286,6 +286,9 @@ async def process_page(
 
         # Обновляем last_edited_date из last_modified в JSON
         page.last_edited_date = page_data.get("last_modified")
+        # Название берём из скачанного JSON (у нас его могло не быть).
+        if page_data.get("title"):
+            page.page_title = page_data["title"]
 
         # Обновляем БД: локальная копия теперь актуальна → снимаем needs_update
         page.last_sync_date = datetime.now().isoformat()
@@ -295,13 +298,13 @@ async def process_page(
         page.space_key = original_space_key  # Сохраняем оригинальный space_key
 
         # Строка могла отсутствовать в БД (скачивание по ID без check) — тогда вставляем.
-        if await db.get_page(page.page_id) is None:
-            try:
-                await db.insert_page(page)
-            except Exception:
-                # Строка существует (например, мягко удалённая) — обновляем.
-                await db.update_page(page)
+        existing = await db.get_page(page.page_id, include_deleted=True)
+        if existing is None:
+            await db.insert_page(page)
         else:
+            # Не затираем название, если у нас его нет.
+            if not page.page_title:
+                page.page_title = existing.page_title
             await db.update_page(page)
 
         progress.log(f"✓ БД обновлена: last_sync_date={page.last_sync_date}, last_edited_date={page.last_edited_date}")
@@ -397,7 +400,7 @@ async def run_download(page_id: str | None = None, progress: Progress | None = N
             progress.log(f"Скачивание одной страницы (ID: {page_id_arg})")
             progress.set_total(1)
 
-            page = await db.get_page(page_id_arg)
+            page = await db.get_page(page_id_arg, include_deleted=True)
             if page is None:
                 page = ConfluencePage(
                     page_id=page_id_arg,
