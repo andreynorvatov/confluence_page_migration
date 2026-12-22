@@ -294,6 +294,14 @@ class AsyncDatabase:
                 (error, datetime.now().isoformat(), page_id)
             )
 
+    async def mark_page_checked(self, page_id: str):
+        """Отмечает страницу проверенной: обновляет last_check_date и снимает is_deleted."""
+        async with self.get_connection() as conn:
+            await conn.execute(
+                "UPDATE pages SET last_check_date = ?, is_deleted = FALSE WHERE page_id = ?",
+                (datetime.now().isoformat(), page_id)
+            )
+
     async def mark_page_as_deleted(self, page_id: str):
         """Помечает страницу как удалённую (мягкое удаление)."""
         async with self.get_connection() as conn:

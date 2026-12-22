@@ -15,8 +15,7 @@ from fastapi.templating import Jinja2Templates
 
 from confluence_migration.db import AsyncDatabase
 from confluence_migration.config import PROJECT_ROOT, DOWNLOADS_DIR, SOURCE_URL
-from confluence_migration.check_pages import run_check
-from confluence_migration.download_pages import run_download, run_download_tree
+from confluence_migration.download_pages import run_update
 from confluence_migration.upload_pages import run_upload
 
 from .tasks import manager
@@ -222,17 +221,10 @@ async def task_status(request: Request):
     return _task_fragment(request)
 
 
-@router.post("/tasks/check", response_class=HTMLResponse)
-async def task_check(request: Request):
-    """Запустить `check` (обход источника + пометка изменившихся)."""
-    manager.start("check", lambda progress: run_check(progress))
-    return _task_fragment(request)
-
-
-@router.post("/tasks/download", response_class=HTMLResponse)
-async def task_download(request: Request):
-    """Запустить глобальный `download` (семантика CLI)."""
-    manager.start("download", lambda progress: run_download(None, progress))
+@router.post("/tasks/update", response_class=HTMLResponse)
+async def task_update(request: Request):
+    """Актуализировать всё в области видимости (поддерево root_page_id из config.toml)."""
+    manager.start("update", lambda progress: run_update(progress=progress))
     return _task_fragment(request)
 
 
@@ -243,18 +235,18 @@ async def task_upload(request: Request):
     return _task_fragment(request)
 
 
-@router.post("/tasks/download-tree", response_class=HTMLResponse)
-async def task_download_tree(request: Request, root_page_id: str = Form("")):
-    """Скачать страницу с указанным pageId вместе со всеми вложенными."""
-    root_page_id = (root_page_id or "").strip()
-    manager.start("download", lambda progress: run_download_tree(root_page_id, progress))
+@router.post("/tasks/update-tree", response_class=HTMLResponse)
+async def task_update_tree(request: Request, root_page_id: str = Form("")):
+    """Актуализировать поддерево указанной страницы."""
+    scope_root = (root_page_id or "").strip()
+    manager.start("update", lambda progress: run_update(progress=progress, scope_root=scope_root))
     return _task_fragment(request)
 
 
-@router.post("/pages/{page_id}/download", response_class=HTMLResponse)
-async def page_download(request: Request, page_id: str):
-    """Перекачать одну страницу (с записью в БД)."""
-    manager.start("download", lambda progress: run_download(page_id, progress))
+@router.post("/pages/{page_id}/update", response_class=HTMLResponse)
+async def page_update(request: Request, page_id: str):
+    """Актуализировать одну страницу (скачать / обновить / отметить проверенной)."""
+    manager.start("update", lambda progress: run_update(progress=progress, page_id=page_id))
     return _task_fragment(request)
 
 

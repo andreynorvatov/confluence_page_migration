@@ -8,12 +8,12 @@
 {% include "_task_status.html" %}
 
 <div class="pageid-box">
-  <label for="tree-root">Скачать страницу со всеми вложенными — pageId:</label>
+  <label for="tree-root">Актуализировать страницу со всеми вложенными — pageId:</label>
   <input id="tree-root" type="text" inputmode="numeric" placeholder="например 703206430">
   <button class="btn-primary"
-          hx-post="/tasks/download-tree"
+          hx-post="/tasks/update-tree"
           hx-vals='js:{root_page_id: document.getElementById("tree-root").value}'
-          hx-target="#task" hx-swap="outerHTML">Скачать с вложенными</button>
+          hx-target="#task" hx-swap="outerHTML">Актуализировать с вложенными</button>
 </div>
 
 <div class="summary">
@@ -39,7 +39,7 @@
       {% for row in rows %}
       <tr>
         <td class="row-actions">
-          <button class="mini" hx-post="/pages/{{ row.page_id }}/download" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Скачать</button>
+          <button class="mini" hx-post="/pages/{{ row.page_id }}/update" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Обновить</button>
           <button class="mini" hx-post="/pages/{{ row.page_id }}/upload" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Залить</button>
         </td>
         {% for c in columns %}

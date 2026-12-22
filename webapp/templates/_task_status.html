@@ -1,7 +1,6 @@
 <div id="task"{% if task.running %} hx-get="/tasks/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   <div class="actions">
-    <button hx-post="/tasks/check" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Check</button>
-    <button hx-post="/tasks/download" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Download</button>
+    <button hx-post="/tasks/update" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Актуализировать</button>
     <button hx-post="/tasks/upload" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Upload</button>
     {% if task.running %}<span class="chip">идёт…</span>{% endif %}
   </div>

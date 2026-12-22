@@ -450,8 +450,50 @@ async def run_download(page_id: str | None = None, progress: Progress | None = N
 
 async def run_download_tree(root_page_id: str, progress: Progress | None = None) -> RunResult:
     """
-    Обходит источник от `root_page_id` и скачивает найденные страницы,
-    включая все вложенные.
+    Устарело: актуализация поддерева выполняется через `run_update(scope_root=...)`.
+    Обёртка оставлена для совместимости.
+    """
+    return await run_update(progress=progress, scope_root=root_page_id)
+
+
+async def _fetch_page_info(session: aiohttp.ClientSession, base_url: str, page_id: str) -> tuple[int, dict | None]:
+    """Статус ответа источника и информация о странице (404 → (404, None))."""
+    url = f"{base_url}/rest/api/content/{page_id}?expand=version"
+    async with session.get(url) as resp:
+        if resp.status != 200:
+            return resp.status, None
+        data = await resp.json()
+    return 200, {
+        "id": str(data.get("id")),
+        "title": data.get("title"),
+        "last_modified": data.get("version", {}).get("when"),
+        "parent_id": None,
+        "position": data.get("position"),
+    }
+
+
+def _has_local_copy(output_dir, page_id: str) -> bool:
+    """Есть ли локальная копия страницы (JSON скачанной страницы)."""
+    return (Path(output_dir) / f"page_{page_id}" / f"page_{page_id}.json").exists()
+
+
+async def run_update(
+    progress: Progress | None = None,
+    page_id: str | None = None,
+    scope_root: str | None = None,
+) -> RunResult:
+    """
+    Актуализирует локальные копии: обходит источник и по каждой странице решает —
+    скачать, обновить или только отметить проверенной.
+
+    - `page_id` — только эта страница;
+    - `scope_root` — поддерево этой страницы;
+    - иначе — поддерево `ROOT_PAGE_ID` из config.toml (пусто → всё пространство).
+
+    Нет в БД или нет локальной копии → скачать.
+    Дата источника совпала с БД → файлы не трогаем, обновляем `last_check_date`.
+    Даты разошлись → скачиваем новую версию поверх старой.
+    Строки БД, которых нет в обходе, не трогаем; `is_deleted` — только по 404.
     """
     progress = progress or DEFAULT_PROGRESS
 
@@ -459,12 +501,6 @@ async def run_download_tree(root_page_id: str, progress: Progress | None = None)
     if not all([config["url"], config["cookie"]]):
         progress.log("Ошибка: укажите CONFLUENCE_URL и CONFLUENCE_COOKIE в .env")
         return RunResult(ok=False, errors=["Не заданы CONFLUENCE_URL / CONFLUENCE_COOKIE"])
-
-    root_page_id = str(root_page_id).strip()
-    if not root_page_id:
-        msg = "Не указан pageId"
-        progress.log(f"Ошибка: {msg}")
-        return RunResult(ok=False, errors=[msg])
 
     cookies = parse_cookies(config["cookie"])
     confluence = build_confluence(url=config["url"], cookies=cookies, cloud=False)
@@ -476,27 +512,85 @@ async def run_download_tree(root_page_id: str, progress: Progress | None = None)
     await db._init_db()
 
     async with aiohttp.ClientSession(cookies=cookies) as session:
-        progress.log(f"Обход источника от страницы {root_page_id} (включая вложенные)...")
-        tree = await get_pages_tree_async(config, SPACE_KEY.upper(), root_page_id, progress)
+        if page_id:
+            page_id = str(page_id).strip()
+            progress.log(f"Актуализация страницы {page_id}...")
+            status, info = await _fetch_page_info(session, config["url"], page_id)
 
-        if not tree:
-            msg = "Страницы не найдены — проверьте pageId, доступ и креды источника"
+            if status == 404:
+                progress.log(f"  Страница {page_id} отсутствует в источнике — помечена удалённой")
+                await db.mark_page_as_deleted(page_id)
+                return RunResult(ok=True, total=1, success=0)
+            if status != 200 or info is None:
+                msg = f"Не удалось получить страницу {page_id} (HTTP {status})"
+                progress.log(f"  {msg}")
+                await db.mark_page_update_failed(page_id, msg)
+                return RunResult(ok=False, total=1, errors=[msg])
+
+            found = [info]
+        else:
+            if scope_root is None:
+                root = ROOT_PAGE_ID or None        # область из config.toml (пусто → всё пространство)
+            else:
+                root = str(scope_root).strip()
+                if not root:
+                    msg = "Не указан pageId — для актуализации поддерева нужен ID страницы"
+                    progress.log(msg)
+                    return RunResult(ok=False, errors=[msg])
+            if root:
+                progress.log(f"Обход источника от страницы {root} (включая вложенные)...")
+            else:
+                progress.log(f"Обход всего пространства {SPACE_KEY.upper()}...")
+            found = await get_pages_tree_async(config, SPACE_KEY.upper(), root, progress)
+
+        if not found:
+            msg = "Страницы не найдены — проверьте доступ, креды и область обхода"
             progress.log(msg)
             return RunResult(ok=False, errors=[msg])
 
-        progress.log(f"Найдено страниц (с вложенными): {len(tree)}")
+        progress.log(f"Страниц в источнике: {len(found)}")
 
-        pages = []
-        for info in tree:
-            page = ConfluencePage(
-                page_id=str(info["id"]),
-                page_title=info["title"],
-                last_edited_date=info["last_modified"],
-                space_key=SPACE_KEY.upper(),
-                parent_id=info.get("parent_id"),
-                position=info.get("position"),
-            )
-            await db.upsert_page(page)
+        to_download: list[tuple[dict, ConfluencePage | None]] = []
+        fresh = 0
+        for info in found:
+            pid = str(info["id"])
+            row = await db.get_page(pid, include_deleted=True)
+            if row is None or not _has_local_copy(output_dir, pid):
+                to_download.append((info, row))
+            elif row.last_edited_date == info["last_modified"]:
+                await db.mark_page_checked(pid)   # актуальна: только отметка «проверено»
+                fresh += 1
+            else:
+                to_download.append((info, row))
+
+        progress.log(f"Актуальны, скачивать не нужно: {fresh}")
+        progress.log(f"К скачиванию (новые и изменившиеся): {len(to_download)}")
+
+        if not to_download:
+            return RunResult(ok=True, total=len(found), success=0)
+
+        pages: list[ConfluencePage] = []
+        for info, row in to_download:
+            if row is not None:
+                page = row
+                page.is_deleted = False          # страница есть в источнике
+                if info.get("title"):
+                    page.page_title = info["title"]
+                page.space_key = SPACE_KEY.upper()
+                if info.get("parent_id"):
+                    page.parent_id = info["parent_id"]
+                if info.get("position") is not None:
+                    page.position = info["position"]
+            else:
+                page = ConfluencePage(
+                    page_id=str(info["id"]),
+                    page_title=info.get("title") or "",
+                    last_edited_date=info.get("last_modified"),
+                    space_key=SPACE_KEY.upper(),
+                    parent_id=info.get("parent_id"),
+                    position=info.get("position"),
+                )
+                await db.upsert_page(page)       # строка заранее: сбой скачивания запишется
             pages.append(page)
 
         return await _download_pages(session, confluence, db, pages, output_dir, progress)

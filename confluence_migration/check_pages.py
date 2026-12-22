@@ -216,13 +216,8 @@ async def check_pages_async(config: dict, db: AsyncDatabase, space_key: str, roo
         await db.upsert_page(page)
         progress.advance()
 
-    # Проверяем, не были ли удалены страницы, которые есть в БД
-    all_db_pages = await db.get_all_pages(include_deleted=False)
-    for db_page in all_db_pages:
-        # Нормализуем сравнение ID
-        if str(db_page.page_id) not in current_page_ids:
-            await db.mark_page_as_deleted(db_page.page_id)
-            progress.log(f"  Удалена страница: {db_page.page_title} (ID: {db_page.page_id})")
+    # Страницы, которых нет в текущем обходе, НЕ помечаем удалёнными:
+    # удаление возможно только по явному 404 от источника (см. run_update).
 
     progress.log("\nПроверка завершена")
 
