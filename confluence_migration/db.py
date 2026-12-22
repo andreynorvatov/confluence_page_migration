@@ -22,7 +22,6 @@ class ConfluencePage:
         update_attempts: int = 0,
         last_update_error: str = None,
         space_key: str = None,
-        page_url: str = None,
         is_deleted: bool = False,
         parent_id: str = None,
         position: int = None,
@@ -37,7 +36,6 @@ class ConfluencePage:
         self.update_attempts = update_attempts
         self.last_update_error = last_update_error
         self.space_key = space_key
-        self.page_url = page_url
         self.is_deleted = is_deleted
         self.parent_id = str(parent_id) if parent_id is not None else None
         self.position = position
@@ -78,7 +76,6 @@ class AsyncDatabase:
                     update_attempts INTEGER DEFAULT 0,
                     last_update_error TEXT,
                     space_key TEXT,
-                    page_url TEXT,
                     is_deleted BOOLEAN DEFAULT FALSE,
                     parent_id TEXT,
                     position INTEGER,
@@ -98,6 +95,12 @@ class AsyncDatabase:
                 await conn.execute("ALTER TABLE pages ADD COLUMN position INTEGER")
             if "content_size" not in existing:
                 await conn.execute("ALTER TABLE pages ADD COLUMN content_size INTEGER")
+            if "page_url" in existing:
+                # Колонка больше не используется — хранили только выводимый из конфига URL.
+                try:
+                    await conn.execute("ALTER TABLE pages DROP COLUMN page_url")
+                except Exception:
+                    pass
 
     async def get_page(self, page_id: str) -> Optional[ConfluencePage]:
         """Получает страницу по ID."""
@@ -119,7 +122,6 @@ class AsyncDatabase:
                     update_attempts=row["update_attempts"],
                     last_update_error=row["last_update_error"],
                     space_key=row["space_key"],
-                    page_url=row["page_url"],
                     is_deleted=bool(row["is_deleted"]),
                     parent_id=row["parent_id"],
                     position=row["position"],
@@ -149,7 +151,6 @@ class AsyncDatabase:
                     update_attempts=row["update_attempts"],
                     last_update_error=row["last_update_error"],
                     space_key=row["space_key"],
-                    page_url=row["page_url"],
                     is_deleted=bool(row["is_deleted"]),
                     parent_id=row["parent_id"],
                     position=row["position"],
@@ -178,14 +179,14 @@ class AsyncDatabase:
                 INSERT INTO pages (
                     page_id, page_title, last_edited_date, last_check_date, last_sync_date,
                     needs_update, update_attempts, last_update_error,
-                    space_key, page_url, is_deleted, parent_id, position, content_size
+                    space_key, is_deleted, parent_id, position, content_size
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     page.page_id, page.page_title, page.last_edited_date,
                     page.last_check_date, page.last_sync_date, page.needs_update, page.update_attempts,
-                    page.last_update_error, page.space_key, page.page_url, page.is_deleted,
+                    page.last_update_error, page.space_key, page.is_deleted,
                     page.parent_id, page.position, page.content_size
                 )
             )
@@ -204,7 +205,6 @@ class AsyncDatabase:
                     update_attempts = ?,
                     last_update_error = ?,
                     space_key = ?,
-                    page_url = ?,
                     is_deleted = ?,
                     parent_id = ?,
                     position = ?,
@@ -214,7 +214,7 @@ class AsyncDatabase:
                 (
                     page.page_title, page.last_edited_date, page.last_check_date,
                     page.last_sync_date, page.needs_update, page.update_attempts, page.last_update_error,
-                    page.space_key, page.page_url, page.is_deleted, page.parent_id, page.position,
+                    page.space_key, page.is_deleted, page.parent_id, page.position,
                     page.content_size, page.page_id
                 )
             )
@@ -232,6 +232,17 @@ class AsyncDatabase:
         existing = await self.get_page(page.page_id)
 
         if existing:
+            # Не затираем состояние, которого у входящей записи нет
+            # (например, `check` не знает про скачивание).
+            if page.last_sync_date is None:
+                page.last_sync_date = existing.last_sync_date
+            if page.content_size is None:
+                page.content_size = existing.content_size
+            if page.parent_id is None:
+                page.parent_id = existing.parent_id
+            if page.position is None:
+                page.position = existing.position
+
             # Проверяем, изменилась ли дата редактирования
             if existing.last_edited_date != page.last_edited_date:
                 page.needs_update = True
@@ -314,7 +325,6 @@ class AsyncDatabase:
                     update_attempts=row["update_attempts"],
                     last_update_error=row["last_update_error"],
                     space_key=row["space_key"],
-                    page_url=row["page_url"],
                     is_deleted=bool(row["is_deleted"]),
                     parent_id=row["parent_id"],
                     position=row["position"],
@@ -346,7 +356,6 @@ class AsyncDatabase:
                     update_attempts=row["update_attempts"],
                     last_update_error=row["last_update_error"],
                     space_key=row["space_key"],
-                    page_url=row["page_url"],
                     is_deleted=bool(row["is_deleted"]),
                     parent_id=row["parent_id"],
                     position=row["position"],
@@ -365,21 +374,18 @@ class AsyncDatabase:
         title_width = max(len("Наименование"), max(len(p.page_title) for p in pages))
         date_width = len("Дата редактирования")
         status_width = len("Требует обновл.")
-        url_width = min(60, max(len("URL"), max(len(p.page_url or "") for p in pages)))
 
-        print("\n" + "=" * (id_width + title_width + date_width + status_width + url_width + 11))
-        print(f"{'ID':<{id_width}} | {'Наименование':<{title_width}} | {'Дата редактирования':<{date_width}} | {'Требует обновл.':<{status_width}} | {'URL':<{url_width}}")
-        print("=" * (id_width + title_width + date_width + status_width + url_width + 11))
+        line_width = id_width + title_width + date_width + status_width + 8
+        print("\n" + "=" * line_width)
+        print(f"{'ID':<{id_width}} | {'Наименование':<{title_width}} | {'Дата редактирования':<{date_width}} | {'Требует обновл.':<{status_width}}")
+        print("=" * line_width)
 
         for page in pages:
             date_formatted = format_date(page.last_edited_date)
             status = "✓" if page.needs_update else ""
-            url_display = page.page_url if page.page_url else ""
-            if len(url_display) > url_width:
-                url_display = "..." + url_display[-(url_width-3):]
-            print(f"{page.page_id:<{id_width}} | {page.page_title:<{title_width}} | {date_formatted:<{date_width}} | {status:<{status_width}} | {url_display:<{url_width}}")
+            print(f"{page.page_id:<{id_width}} | {page.page_title:<{title_width}} | {date_formatted:<{date_width}} | {status:<{status_width}}")
 
-        print("=" * (id_width + title_width + date_width + status_width + url_width + 11))
+        print("=" * line_width)
         print(f"Всего страниц: {len(pages)}")
 
         needs_update_count = sum(1 for p in pages if p.needs_update)

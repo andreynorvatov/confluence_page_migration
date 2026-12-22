@@ -133,7 +133,6 @@ async def upload_page_async(
             update_attempts=0,
             last_update_error=None,
             space_key=target_space,
-            page_url=f"{confluence.url}/pages/{page_id}",
             is_deleted=False,
         )
 
@@ -156,7 +155,6 @@ async def upload_page_async(
                 update_attempts=1,
                 last_update_error=str(e),
                 space_key=target_space,
-                page_url=None,
                 is_deleted=False,
             )
             await db.upsert_page(db_page)

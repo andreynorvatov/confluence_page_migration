@@ -209,7 +209,6 @@ async def check_pages_async(config: dict, db: AsyncDatabase, space_key: str, roo
             page_title=page_data["title"],
             last_edited_date=page_data["last_modified"],
             space_key=space_key,
-            page_url=page_data.get("url"),
             last_sync_date=None,
             parent_id=page_data.get("parent_id"),
             position=page_data.get("position"),

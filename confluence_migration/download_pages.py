@@ -275,7 +275,6 @@ async def process_page(
 
     # Сохраняем оригинальный space_key, чтобы не перезаписать его
     original_space_key = page.space_key
-    original_page_url = page.page_url
 
     try:
         # Скачиваем страницу
@@ -294,7 +293,6 @@ async def process_page(
         page.last_update_error = None
         page.needs_update = False          # фикс: раньше флаг оставался True
         page.space_key = original_space_key  # Сохраняем оригинальный space_key
-        page.page_url = original_page_url    # Сохраняем оригинальный page_url
 
         # Строка могла отсутствовать в БД (скачивание по ID без check) — тогда вставляем.
         if await db.get_page(page.page_id) is None:
@@ -316,7 +314,6 @@ async def process_page(
         page.update_attempts += 1
         page.last_update_error = str(e)
         page.space_key = original_space_key  # Сохраняем оригинальный space_key
-        page.page_url = original_page_url    # Сохраняем оригинальный page_url
         await db.update_page(page)
 
         return False
@@ -406,7 +403,7 @@ async def run_download(page_id: str | None = None, progress: Progress | None = N
                     page_id=page_id_arg,
                     page_title="",
                     last_edited_date=None,
-                    space_key=SPACE_KEY or None,
+                    space_key=SPACE_KEY.upper(),
                 )
 
             ok = await process_page(session, confluence, db, page, str(output_dir), progress)
@@ -433,7 +430,6 @@ async def run_download(page_id: str | None = None, progress: Progress | None = N
                         page_title=page_info["title"],
                         last_edited_date=page_info["last_modified"],
                         space_key=SPACE_KEY.upper(),
-                        page_url=page_info.get("url"),
                         last_sync_date=None,
                         parent_id=page_info.get("parent_id"),
                         position=page_info.get("position"),
@@ -493,8 +489,7 @@ async def run_download_tree(root_page_id: str, progress: Progress | None = None)
                 page_id=str(info["id"]),
                 page_title=info["title"],
                 last_edited_date=info["last_modified"],
-                space_key=SPACE_KEY or None,
-                page_url=info.get("url"),
+                space_key=SPACE_KEY.upper(),
                 parent_id=info.get("parent_id"),
                 position=info.get("position"),
             )

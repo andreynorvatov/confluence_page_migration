@@ -65,7 +65,6 @@ PAGES_COLUMNS = [
     "update_attempts",
     "last_update_error",
     "space_key",
-    "page_url",
     "is_deleted",
     "parent_id",
     "position",
@@ -116,17 +115,10 @@ async def position_map() -> dict[str, int]:
 
 
 async def source_page_url(page_id: str) -> str | None:
-    """Ссылка на страницу в исходном Confluence."""
-    db = AsyncDatabase()
-    await db._init_db()
-    async with db.get_connection() as conn:
-        cursor = await conn.execute("SELECT page_url FROM pages WHERE page_id = ?", (str(page_id),))
-        row = await cursor.fetchone()
-    if row and row[0]:
-        return row[0]
-    if SOURCE_URL:
-        return f"{SOURCE_URL}/pages/viewpage.action?pageId={page_id}"
-    return None
+    """Ссылка на страницу в исходном Confluence (собирается из конфига)."""
+    if not SOURCE_URL:
+        return None
+    return f"{SOURCE_URL}/pages/viewpage.action?pageId={page_id}"
 
 
 def get_summary(rows: list[dict]) -> dict:
@@ -158,7 +150,7 @@ async def info_page(request: Request):
     await db._init_db()
     rows = await db.get_all_rows_raw(include_deleted=True)
     for row in rows:
-        row["source_url"] = row.get("page_url") or (
+        row["source_url"] = (
             f"{SOURCE_URL}/pages/viewpage.action?pageId={row['page_id']}" if SOURCE_URL else None
         )
     return templates.TemplateResponse(
