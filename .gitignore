@@ -42,3 +42,7 @@ Thumbs.db
 
 # Project specific
 downloads/
+confluence_pages.db
+confluence_pages.db-journal
+confluence_pages.db-wal
+confluence_pages.db-shm
