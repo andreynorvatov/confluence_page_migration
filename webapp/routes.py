@@ -171,13 +171,20 @@ async def page_view(request: Request, page_id: str):
     page = None
     if data is not None:
         body = (data.get("body") or {}).get("storage")
+        attachments = data.get("attachments") or []
         page = {
             "id": str(data.get("id") or page_id),
             "title": data.get("title") or f"page_{page_id}",
             "version": data.get("version"),
             "last_modified": data.get("last_modified"),
-            "attachments": data.get("attachments") or [],
-            "body_html": render_storage(body, page_id, await title_to_id_map()),
+            "author": data.get("author"),
+            "created_at": data.get("created_at"),
+            "last_editor": data.get("last_editor"),
+            "attachments": attachments,
+            "body_html": render_storage(
+                body, page_id, await title_to_id_map(),
+                [a.get("filename") for a in attachments if a.get("filename")],
+            ),
         }
 
     return templates.TemplateResponse(

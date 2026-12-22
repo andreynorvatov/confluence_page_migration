@@ -295,8 +295,63 @@ article.page { background: var(--card); border: 1px solid var(--line); border-ra
 .cf-panel-tip { border-left-color: #16a34a; background: #eefaf0; }
 .cf-panel-title { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 6px; }
 
+/* --- раскрывающийся блок (expand) --- */
+.cf-expand { margin: 10px 0; border: 1px solid var(--line); border-radius: 6px; background: #fbfbfc; }
+.cf-expand > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; list-style: none; }
+.cf-expand > summary::-webkit-details-marker { display: none; }
+.cf-expand > summary::before { content: "▸"; display: inline-block; width: 14px; color: var(--muted); font-size: 10px; }
+.cf-expand[open] > summary::before { content: "▾"; }
+.cf-expand-body { padding: 2px 12px 10px; }
+
+/* --- оглавление (toc) --- */
+.cf-toc { background: #f7f9fc; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 10px 0; font-size: 14px; font-weight: 400; line-height: 1.45; }
+.cf-toc-title { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 6px; }
+.cf-toc ul { list-style: none; margin: 0; padding: 0; }
+.cf-toc li { margin: 3px 0; }
+.cf-toc li a { color: var(--accent); text-decoration: none; }
+.cf-toc li a:hover { text-decoration: underline; }
+.cf-toc-l2 { padding-left: 16px; }
+.cf-toc-l3 { padding-left: 32px; }
+.cf-toc-l4, .cf-toc-l5, .cf-toc-l6 { padding-left: 48px; }
+
 .cf-macro { border: 1px dashed var(--line); border-radius: 6px; padding: 8px 10px; margin: 10px 0; background: #fbfbfc; }
 .cf-macro-name { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 6px; }
+
+.cf-code {
+  background: #f6f8fa;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 10px 0;
+  overflow: auto;
+  white-space: pre;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.cf-code code { font: inherit; background: none; }
+
+.cf-jira {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1px 8px;
+  font-size: 12px;
+  background: #eef6ff;
+  color: #0b6bcb;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* --- диаграмма drawio --- */
+.cf-drawio { margin: 12px 0; }
+.cf-drawio img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+
+/* --- списки задач (To Do List) --- */
+
+.cf-tasks { list-style: none; margin: 10px 0; padding-left: 0; }
+.cf-task { display: flex; gap: 8px; align-items: flex-start; margin: 5px 0; }
+.cf-task-box { flex: 0 0 auto; line-height: 1.5; color: var(--muted); }
+.cf-task-box.done { color: #16a34a; }
+.cf-task-body { flex: 1 1 auto; min-width: 0; }
+.cf-task-body .cf-tasks { margin: 6px 0 2px 0; }
 
 .cf-status { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 12px; background: #e5e7eb; border: 1px solid var(--line); }
 .cf-status-yellow { background: #ffe380; }

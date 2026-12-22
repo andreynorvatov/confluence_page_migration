@@ -15,7 +15,9 @@ Storage — это XHTML с Confluence-специфичными тегами (`a
 """
 
 import html
+import re
 from html.parser import HTMLParser
+from urllib.parse import quote
 
 # Теги, которые переносим как есть (структура и форматирование текста).
 ALLOWED_TAGS = {
@@ -30,8 +32,9 @@ ALLOWED_TAGS = {
 # Теги, которые переносим вместе с их детьми (контейнеры Confluence).
 TRANSPARENT_TAGS = {"ac:link", "ac:rich-text-body", "ac:plain-text-body"}
 
-PANEL_MACROS = {"warning", "info", "note", "tip", "panel", "expand"}
+PANEL_MACROS = {"warning", "info", "note", "tip", "panel"}
 VOID_TAGS = {"br", "hr", "img", "col"}
+HEADING_TAGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 
 # Атрибуты, которые оставляем у разрешённых тегов.
 ALLOWED_ATTRS = {
@@ -47,16 +50,40 @@ ALLOWED_ATTRS = {
 }
 
 
+def _scan_headings(storage: str) -> list[tuple[int, str, str]]:
+    """Предварительный проход: (уровень, текст, id) для всех заголовков страницы.
+
+    Нужен для макроса `toc`: он стоит в начале, а заголовки идут дальше — без
+    предварительного сканирования оглавление не построить. Порядок совпадает с
+    порядком вывода `<h*>` (оба прохода идут по документу слева направо), поэтому
+    счётчик при выводе заголовков даёт те же id.
+    """
+    headings: list[tuple[int, str, str]] = []
+    for m in re.finditer(r"<h([1-6])\b[^>]*>(.*?)</h\1>", storage, re.S | re.I):
+        level = int(m.group(1))
+        text = html.unescape(re.sub(r"<[^>]+>", "", m.group(2)))
+        text = re.sub(r"\s+", " ", text).strip()
+        headings.append((level, text, f"cf-h-{len(headings) + 1}"))
+    return headings
+
+
 class _StorageRenderer(HTMLParser):
-    def __init__(self, page_id: str, title_to_id: dict[str, str]):
+    def __init__(self, page_id: str, title_to_id: dict[str, str],
+                 headings: list[tuple[int, str, str]] | None = None,
+                 attachment_names: set[str] | None = None):
         super().__init__(convert_charrefs=True)
         self.page_id = str(page_id)
         self.title_to_id = title_to_id
+        self._headings = headings or []
+        self._heading_i = 0
+        self._attachments = attachment_names or set()
         self._buf: list[list[str]] = [[]]
         self._macro: list[dict] = []          # стек макросов
         self._param_name: str | None = None
         self._param_owner: dict | None = None
         self._in_image = False
+        self._suppress_depth = 0          # внутри ac:task-id / ac:task-uuid — текст не выводим
+        self._status_text: list[str] | None = None  # накопление ac:task-status
 
     # --- служебное -----------------------------------------------------------
 
@@ -86,6 +113,23 @@ class _StorageRenderer(HTMLParser):
             name = (a.get("ac:name") or "macro").strip()
             self._macro.append({"name": name, "params": {}})
             self._buf.append([])
+            return
+
+        # Списки задач (To Do List): ac:task-list / ac:task.
+        if tag == "ac:task-list":
+            self._emit('<ul class="cf-tasks">')
+            return
+        if tag == "ac:task":
+            self._emit('<li class="cf-task">')
+            return
+        if tag == "ac:task-body":
+            self._emit('<div class="cf-task-body">')
+            return
+        if tag == "ac:task-status":
+            self._status_text = []
+            return
+        if tag in ("ac:task-id", "ac:task-uuid"):
+            self._suppress_depth += 1
             return
 
         if tag in TRANSPARENT_TAGS:
@@ -138,7 +182,13 @@ class _StorageRenderer(HTMLParser):
             if tag in VOID_TAGS:
                 self._emit(self._render_void(tag, a))
                 return
-            self._emit(f"<{tag}{self._attrs(tag, a)}>")
+            extra = ""
+            if tag in HEADING_TAGS:
+                idx = self._heading_i
+                self._heading_i += 1
+                if idx < len(self._headings):
+                    extra = f' id="{self._headings[idx][2]}"'
+            self._emit(f"<{tag}{extra}{self._attrs(tag, a)}>")
             return
 
         # Прочие ac:*/ri:* и неизвестные — тег выкидываем, детей сохраняем.
@@ -158,6 +208,28 @@ class _StorageRenderer(HTMLParser):
             inner = self._collect()
             macro = self._macro.pop() if self._macro else {"name": "macro", "params": {}}
             self._emit(self._render_macro(macro, inner))
+            return
+
+        # Списки задач (To Do List).
+        if tag == "ac:task-list":
+            self._emit("</ul>")
+            return
+        if tag == "ac:task":
+            self._emit("</li>")
+            return
+        if tag == "ac:task-body":
+            self._emit("</div>")
+            return
+        if tag == "ac:task-status":
+            status = "".join(self._status_text or []).strip().lower()
+            self._status_text = None
+            done = status == "complete"
+            box = "☑" if done else "☐"
+            cls = "cf-task-box done" if done else "cf-task-box"
+            self._emit(f'<span class="{cls}" title="{html.escape(status or "incomplete")}">{box}</span>')
+            return
+        if tag in ("ac:task-id", "ac:task-uuid"):
+            self._suppress_depth = max(0, self._suppress_depth - 1)
             return
 
         if tag in TRANSPARENT_TAGS:
@@ -181,6 +253,22 @@ class _StorageRenderer(HTMLParser):
             self._emit(f"</{tag}>")
 
     def handle_data(self, data):
+        self._text(data)
+
+    def unknown_decl(self, data):
+        # `<![CDATA[ ... ]]>` — так Confluence хранит тела макросов `code`/`noformat`.
+        # HTMLParser отдаёт CDATA сюда, а не в handle_data; без этого содержимое
+        # теряется и блок кода рендерится пустым.
+        if data[:6].upper() == "CDATA[":
+            data = data[6:]
+        self._text(data)
+
+    def _text(self, data: str) -> None:
+        if self._suppress_depth:
+            return
+        if self._status_text is not None:
+            self._status_text.append(data)
+            return
         if self._param_name is not None and self._param_owner is not None:
             self._param_owner["params"][self._param_name] = (
                 self._param_owner["params"].get(self._param_name, "") + data
@@ -210,11 +298,60 @@ class _StorageRenderer(HTMLParser):
             colour = self._cls(params.get("colour", "grey")).lower()
             return f'<span class="cf-status cf-status-{colour}">{html.escape(title)}</span>'
 
+        if name == "expand":
+            # Раскрывающийся блок: заголовок из параметра title, тело сворачивается.
+            title = (params.get("title") or "Развернуть").strip() or "Развернуть"
+            return (f'<details class="cf-expand"><summary>{html.escape(title)}</summary>'
+                    f'<div class="cf-expand-body">{inner}</div></details>')
+
+        if name == "toc":
+            # Оглавление по заголовкам страницы (собрано предварительным проходом).
+            # Пустые заголовки (напр. сам <h2>, внутри которого стоит toc) пропускаем.
+            entries = [(lv, text, aid) for lv, text, aid in self._headings if text]
+            if not entries:
+                return ""
+            items = "".join(
+                f'<li class="cf-toc-l{lv}"><a href="#{aid}">{html.escape(text)}</a></li>'
+                for lv, text, aid in entries
+            )
+            return (f'<nav class="cf-toc"><div class="cf-toc-title">Содержание</div>'
+                    f'<ul>{items}</ul></nav>')
+
         if name in PANEL_MACROS:
             label = {"warning": "Внимание", "info": "Инфо", "note": "Заметка",
-                     "tip": "Совет", "panel": "Панель", "expand": "Развернуть"}.get(name, name)
+                     "tip": "Совет", "panel": "Панель"}.get(name, name)
             return (f'<div class="cf-panel cf-panel-{self._cls(name)}">'
                     f'<div class="cf-panel-title">{html.escape(label)}</div>{inner}</div>')
+
+        if name in ("code", "noformat"):
+            lang = (params.get("language") or "").strip()
+            cls = f' class="language-{self._cls(lang)}"' if lang else ""
+            return f'<pre class="cf-code"><code{cls}>{inner}</code></pre>'
+
+        if name == "jira":
+            # Макрос вставки задачи Jira: показываем ключ (MOSRU-12345).
+            # URL Jira-сервера в storage не хранится (только его имя), поэтому
+            # это текст с подсказкой об имени сервера, а не ссылка.
+            key = (params.get("key") or "").strip()
+            if key:
+                server = (params.get("server") or "Jira").strip()
+                return (f'<span class="cf-jira" title="{html.escape(server)}">'
+                        f'Jira {html.escape(key)}</span>')
+
+        if name == "drawio":
+            # Диаграмма drawio: тело пустое, но рядом лежит вложение-превью
+            # `<diagramName>.png`. Показываем его; иначе — подпись с именем.
+            diagram = html.unescape(
+                (params.get("diagramName") or params.get("diagramDisplayName") or "").strip()
+            )
+            png = f"{diagram}.png"
+            if diagram and png in self._attachments:
+                src = f"/files/{self.page_id}/{quote(png)}"
+                alt = html.escape(diagram)
+                return (f'<figure class="cf-drawio"><img src="{src}" alt="{alt}" '
+                        f'title="{alt}" loading="lazy"></figure>')
+            return (f'<div class="cf-macro">диаграмма drawio: '
+                    f'{html.escape(diagram or "без названия")}</div>')
 
         return (f'<div class="cf-macro"><div class="cf-macro-name">макрос: {html.escape(name)}</div>'
                 f'{inner}</div>')
@@ -223,11 +360,14 @@ class _StorageRenderer(HTMLParser):
         return "".join(self._buf[0])
 
 
-def render_storage(storage: str | None, page_id: str, title_to_id: dict[str, str] | None = None) -> str:
+def render_storage(storage: str | None, page_id: str, title_to_id: dict[str, str] | None = None,
+                   attachment_names: list[str] | None = None) -> str:
     """Преобразует storage-тело страницы в безопасный HTML."""
     if not storage:
         return '<p class="muted">У страницы нет сохранённого тела.</p>'
-    renderer = _StorageRenderer(page_id, title_to_id or {})
+    renderer = _StorageRenderer(
+        page_id, title_to_id or {}, _scan_headings(storage), set(attachment_names or [])
+    )
     renderer.feed(storage)
     renderer.close()
     return renderer.result()

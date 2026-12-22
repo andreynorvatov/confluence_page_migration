@@ -28,6 +28,12 @@ from .config import (
 from .check_pages import get_pages_tree_async
 
 
+def _author_name(user: dict | None) -> str | None:
+    """Читаемое имя пользователя Confluence (displayName → username)."""
+    user = user or {}
+    return user.get("displayName") or user.get("publicName") or user.get("username")
+
+
 def dir_bytes(path: Path) -> int:
     """Суммарный размер файлов в каталоге (тело страницы + вложения)."""
     total = 0
@@ -170,7 +176,7 @@ async def download_page(
         return await asyncio.to_thread(
             confluence.get_page_by_id,
             page_id,
-            expand="body.storage,version,space,ancestors",
+            expand="body.storage,version,space,ancestors,history",
         )
 
     async def _get_attachments():
@@ -232,6 +238,9 @@ async def download_page(
         },
         "version": page.get("version", {}).get("number"),
         "last_modified": page.get("version", {}).get("when"),
+        "author": _author_name((page.get("history") or {}).get("createdBy")),
+        "created_at": (page.get("history") or {}).get("createdDate"),
+        "last_editor": _author_name((page.get("version") or {}).get("by")),
         "body": {
             "storage": page.get("body", {}).get("storage", {}).get("value"),
             "representation": "storage",
