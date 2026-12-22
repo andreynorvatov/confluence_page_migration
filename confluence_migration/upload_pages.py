@@ -17,14 +17,15 @@ from datetime import datetime
 from pathlib import Path
 from atlassian import Confluence
 
-from db import AsyncDatabase, ConfluencePage
-from config import (
+from .db import AsyncDatabase, ConfluencePage
+from .config import (
     load_target_confluence_config,
     parse_cookies,
     build_confluence,
     TARGET_SPACE,
     PARENT_ID,
     DOWNLOADS_DIR,
+    PROJECT_ROOT,
 )
 
 
@@ -248,7 +249,7 @@ async def main(page_file: str = None):
     if page_file:
         json_files = [Path(page_file)]
     else:
-        downloads_path = Path(__file__).parent / DOWNLOADS_DIR
+        downloads_path = PROJECT_ROOT / DOWNLOADS_DIR
         json_files = find_all_page_json_files(downloads_path)
 
     if not json_files:

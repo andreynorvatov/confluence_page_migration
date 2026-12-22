@@ -12,14 +12,15 @@ import tomllib
 from pathlib import Path
 from dotenv import load_dotenv
 
-BASE_DIR = Path(__file__).parent
+PACKAGE_DIR = Path(__file__).parent
+PROJECT_ROOT = PACKAGE_DIR.parent
 
-# Секреты
-load_dotenv(dotenv_path=BASE_DIR / ".env")
+# Секреты — .env в корне проекта
+load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
 
 
 def _load_toml() -> dict:
-    path = BASE_DIR / "config.toml"
+    path = PACKAGE_DIR / "config.toml"
     if not path.exists():
         return {}
     with open(path, "rb") as f:

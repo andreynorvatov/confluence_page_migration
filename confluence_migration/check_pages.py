@@ -7,8 +7,8 @@ import asyncio
 import time
 import aiohttp
 
-from db import AsyncDatabase, ConfluencePage
-from config import (
+from .db import AsyncDatabase, ConfluencePage
+from .config import (
     load_confluence_config,
     parse_cookies,
     SPACE_KEY,

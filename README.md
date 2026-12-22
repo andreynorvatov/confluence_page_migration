@@ -1,6 +1,6 @@
 # Confluence Page Migration
 
-Утилита для переноса страниц между двумя инстансами Confluence (Server/Data Center → Cloud или любой другой).
+Утилита для переноса страниц между двумя инстансами Confluence (Server/Data Center ⇄ Cloud).
 Скачивает страницы с вложениями, отслеживает изменения через локальную БД SQLite и заливает в целевое пространство.
 
 Всё асинхронное: страницы и вложения обрабатываются параллельно, сетевые ошибки повторяются с экспоненциальной задержкой.
@@ -9,18 +9,18 @@
 
 ## Как это работает
 
-Три шага, каждый — отдельный скрипт:
+Три шага, каждый — подкоманда:
 
 ```
-check_pages.py     → наполняет БД, помечает изменившиеся страницы (needs_update=1)
-      ↓
-download_pages.py  → скачивает помеченные страницы в downloads/page_<ID>/
-      ↓
-upload_pages.py    → заливает скачанное в целевой Confluence
+uv run main.py check      → обходит источник, наполняет БД, помечает изменившиеся (needs_update=1)
+        ↓
+uv run main.py download   → скачивает помеченные страницы в downloads/page_<ID>/
+        ↓
+uv run main.py upload     → заливает скачанное в целевой Confluence
 ```
 
-**Логика отслеживания изменений.** В БД для каждой страницы хранится `last_edited_date` (дата последнего редактирования в источнике).
-При `check_pages.py`, если дата в Confluence изменилась, страница помечается `needs_update=1` (старая дата сохраняется, чтобы повторный запуск не давал ложных срабатываний). После успешной загрузки флаг снимается.
+**Отслеживание изменений.** В БД для каждой страницы хранится `last_edited_date` (дата последнего редактирования в источнике).
+На `check` при изменении даты страница помечается `needs_update=1` (старая дата сохраняется — повторный запуск не даёт ложных срабатываний). После успешного скачивания флаг снимается.
 
 ---
 
@@ -37,34 +37,34 @@ uv sync
 
 ## Настройка
 
-Настройки разделены на два файла:
+Настройки разделены по чувствительности:
 
-- **`config.toml`** — нечувствительные настройки (URL, ключи пространств, ID, лимиты, пути). Можно коммитить.
-- **`.env`** — только секреты (cookie, token, username).
+- **`confluence_migration/config.toml`** — нечувствительные настройки (URL, ключи пространств, ID, лимиты, пути). Можно коммитить.
+- **`.env`** (в корне) — только секреты (cookie, token, username).
 
 ```bash
 cp .env.example .env
 ```
 
-**`config.toml`:**
+### `confluence_migration/config.toml`
 
 ```toml
 [source]
-url = "https://wiki.company.com"     # URL исходного Confluence
-space_key = "ДИТ Москва"             # ключ исходного пространства
-root_page_id = "92209311"            # ID корневой страницы ("" — всё пространство)
-max_concurrent_requests = 20         # максимум одновременных запросов
+url = "https://wiki.company.com"                 # URL исходного Confluence
+space_key = "ДИТ Москва"                         # ключ исходного пространства
+root_page_id = "92209311"                        # ID корневой страницы ("" — всё пространство)
+max_concurrent_requests = 20                     # максимум одновременных запросов
 
 [target]
 url = "https://your-domain.atlassian.net/wiki"   # URL целевого Confluence
-space = "SPACE"                      # ключ целевого пространства
-# parent_id = "123456789"            # ID родительской страницы (опционально)
+space = "SPACE"                                  # ключ целевого пространства
+# parent_id = "123456789"                        # ID родительской страницы (опционально)
 
 [download]
-dir = "downloads"                    # папка для скачанных страниц
+dir = "downloads"                                # папка для скачанных страниц
 ```
 
-**`.env`** (секреты):
+### `.env` (секреты)
 
 ```dotenv
 # Источник — Server/Data Center: строка Cookie из заголовка запроса
@@ -80,8 +80,33 @@ TARGET_CONFLUENCE_TOKEN=your_api_token
 # TARGET_CONFLUENCE_COOKIE=confluence.list.pages.cookie=list-content-tree; JSESSIONID=XXXXXXXX
 ```
 
-> **Cookie** — строка из заголовка `Cookie` запроса к Confluence (DevTools → Network → любой запрос → заголовок `Cookie`). Формат — как есть, со всеми парами через `; `: например `confluence.list.pages.cookie=list-content-tree; JSESSIONID=XXXXXXXX`. Код разбирает её в словарь. Имеет срок действия — после истечения сессии обновите.
-> **API-токен** для Cloud: https://id.atlassian.com/manage-profile/security/api-tokens
+### Получение учётных данных
+
+**API-токен (Cloud):**
+1. Откройте https://id.atlassian.com/manage-profile/security/api-tokens
+2. **Create API token** → введите метку → скопируйте токен (показывается один раз)
+3. Username — это ваш email
+
+**Cookie (Server/Data Center):**
+1. Откройте DevTools (F12) → вкладка **Network**
+2. Обновите страницу Confluence, выберите любой запрос
+3. Найдите заголовок `Cookie` и скопируйте **всё значение** целиком, например:
+   `confluence.list.pages.cookie=list-content-tree; JSESSIONID=02830861AE89BC4E0E99D5AA79B44BA8`
+
+> **Cookie** можно задать либо полной строкой заголовка `Cookie`, либо **только значением `JSESSIONID`** — оно будет отправлено как cookie `JSESSIONID`. Код разбирает строку в словарь. Cookie имеет срок действия — после истечения сессии обновите.
+
+### Поиск ID страницы и ключа пространства
+
+ID страницы — в URL:
+```
+https://wiki.company.com/pages/viewpage.action?pageId=184077730
+                                                 ^^^^^^^^^^^ ID страницы
+```
+Ключ пространства (Space Key) — в URL или в Space settings → Overview:
+```
+https://wiki.company.com/spaces/DITM/pages/184077730
+                             ^^^^ Space Key
+```
 
 ---
 
@@ -89,14 +114,11 @@ TARGET_CONFLUENCE_TOKEN=your_api_token
 
 ### 1. Проверка страниц (наполнение БД)
 
-Получает дерево страниц исходного пространства, пишет их в БД, помечает изменившиеся.
-
 ```bash
 uv run main.py check
 ```
 
-Параметры (`SPACE_KEY`, `ROOT_PAGE_ID`, `MAX_CONCURRENT_REQUESTS`) берутся из `.env`.
-В конце выводится таблица всех страниц, отдельно — «Требуют обновления» и «С ошибками».
+Обходит дерево страниц исходного пространства (от `root_page_id`), пишет их в БД, помечает изменившиеся. Параметры `space_key`, `root_page_id`, `max_concurrent_requests` берутся из `config.toml`. В конце выводится таблица всех страниц, отдельно — «Требуют обновления» и «С ошибками».
 
 ### 2. Скачивание страниц
 
@@ -104,11 +126,11 @@ uv run main.py check
 # Одна страница по ID (БД не нужна)
 uv run main.py download 184077730
 
-# Все страницы с needs_update=1 из БД
+# Без аргумента
 uv run main.py download
 ```
 
-Без аргумента: сначала берутся страницы с `needs_update=1`; если таких нет — все страницы из БД; если БД пуста — обходится пространство источника и скачивается всё.
+Без аргумента: сначала страницы с `needs_update=1`; если таких нет — все страницы из БД; если БД пуста — обход пространства источника и скачивание всего.
 
 Результат в `downloads/page_<ID>/`:
 ```
@@ -127,20 +149,28 @@ uv run main.py upload downloads/page_184077730/page_184077730.json
 uv run main.py upload
 ```
 
-Если страница с таким заголовком уже есть в целевом пространстве — её содержимое обновляется, иначе создаётся новая. Вложения догружаются к странице.
+Целевое пространство и родительская страница — `space`/`parent_id` из `config.toml`. Если страница с таким заголовком уже есть в пространстве — её содержимое обновляется, иначе создаётся новая. Вложения догружаются к странице.
+
+**Справка:** `uv run main.py help`.
 
 ---
 
 ## Структура
 
 ```
-main.py            — единая точка входа (подкоманды check / download / upload)
-check_pages.py     — обход дерева страниц (BFS + пагинация + семафор), upsert в БД, отметка удалённых
-download_pages.py  — скачивание страницы + вложений, retry с backoff
-upload_pages.py    — создание/обновление страницы + вложений (блокирующие вызовы в пуле потоков)
-db.py              — асинхронная ORM для SQLite (aiosqlite)
-config.py          — загрузка .env, разбор cookie, конфиг источника/цели
-docker-compose.yml — локальный Confluence + PostgreSQL для тестов
+main.py                      — лаунчер (делегирует в confluence_migration.main)
+confluence_migration/        — код утилиты
+├── main.py                  — точка входа (подкоманды check / download / upload)
+├── check_pages.py           — обход дерева страниц (BFS + пагинация + семафор), upsert в БД, отметка удалённых
+├── download_pages.py        — скачивание страницы + вложений, retry с backoff
+├── upload_pages.py          — создание/обновление страницы + вложений (блокирующие вызовы в пуле потоков)
+├── db.py                    — асинхронная ORM для SQLite (aiosqlite)
+├── config.py                — загрузка config.toml + .env, разбор cookie, конфиг источника/цели
+└── config.toml              — нечувствительные настройки
+.env                         — секреты (cookie, token, username)
+confluence_pages.db          — локальная БД
+downloads/                   — скачанные страницы
+docker-compose.yml           — локальный Confluence + PostgreSQL для тестов
 ```
 
 **База данных** `confluence_pages.db`, таблица `pages`:
@@ -171,4 +201,18 @@ docker-compose down -v        # остановить и удалить данн�
 ```
 
 Первый запуск: откройте http://localhost:8090 → **Trial installation** → создайте администратора (2–5 минут).
-Затем в `.env` укажите `CONFLUENCE_URL=http://localhost:8090` и cookie из браузера.
+Затем в `confluence_migration/config.toml` укажите `url = "http://localhost:8090"`, а в `.env` — cookie из браузера.
+
+---
+
+## Устранение проблем
+
+**401 Unauthorized**
+- Cloud: проверьте token/email, права пользователя.
+- Server/Data Center: обновите cookie (сессия истекла).
+
+**403 Forbidden** — нет прав на пространство (Space settings → Permissions).
+
+**`Missing dependencies for SOCKS support`** — `requests` (клиент `atlassian`) подхватывает `ALL_PROXY`/`HTTP_PROXY` из окружения. Клиент создаётся через `build_confluence()` с `session.trust_env = False`, поэтому env-прокси игнорируется. Если нужно ходить через прокси — установите `pysocks`.
+
+**Confluence в Docker не отвечает** — `docker-compose logs confluence`; полный сброс: `docker-compose down -v && docker-compose up -d`. Первый запуск занимает 5–10 минут.

@@ -18,9 +18,17 @@ from datetime import datetime
 from pathlib import Path
 from atlassian import Confluence
 
-from db import AsyncDatabase, ConfluencePage
-from config import load_confluence_config, parse_cookies, build_confluence, DOWNLOADS_DIR, SPACE_KEY, ROOT_PAGE_ID
-from check_pages import get_pages_tree_async
+from .db import AsyncDatabase, ConfluencePage
+from .config import (
+    load_confluence_config,
+    parse_cookies,
+    build_confluence,
+    DOWNLOADS_DIR,
+    SPACE_KEY,
+    ROOT_PAGE_ID,
+    PROJECT_ROOT,
+)
+from .check_pages import get_pages_tree_async
 
 
 async def retry_with_backoff(
@@ -293,8 +301,8 @@ async def main(page_id: str = None):
         cloud=False
     )
 
-    # Создаем директорию для загрузок
-    output_dir = Path(__file__).parent / DOWNLOADS_DIR
+    # Создаем директорию для загрузок (в корне проекта)
+    output_dir = PROJECT_ROOT / DOWNLOADS_DIR
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Режим: одна страница по ID или батч из БД
