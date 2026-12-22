@@ -1,15 +1,18 @@
-{% macro node_link(node, selected) %}
+{% macro node_link(node, selected, top=false) %}
 {% set cls = "mt-node" ~ (" undl" if not node.downloaded else "") ~ (" sel" if selected == node.page_id else "") %}
 <li>
-  {% if node.children %}
+  {% if node.children and top %}
   <details class="mt-branch" data-id="{{ node.page_id }}" open>
     <summary>
       <a class="{{ cls }}" href="/page/{{ node.page_id }}" onclick="event.stopPropagation()">{{ node.title }}</a>
     </summary>
-    <ul class="menu-tree">{% for child in node.children %}{{ node_link(child, selected) }}{% endfor %}</ul>
+    <ul class="menu-tree">{% for child in node.children %}{{ node_link(child, selected, false) }}{% endfor %}</ul>
   </details>
   {% else %}
   <a class="{{ cls }}" href="/page/{{ node.page_id }}">{{ node.title }}</a>
+  {% if node.children %}
+  <ul class="menu-tree">{% for child in node.children %}{{ node_link(child, selected, false) }}{% endfor %}</ul>
+  {% endif %}
   {% endif %}
 </li>
 {% endmacro %}
@@ -17,7 +20,7 @@
 {% if roots %}
 <h2 class="menu-title">Пространство</h2>
 <ul class="menu-tree">
-  {% for root in roots %}{{ node_link(root, selected) }}{% endfor %}
+  {% for root in roots %}{{ node_link(root, selected, true) }}{% endfor %}
 </ul>
 {% else %}
 <h2 class="menu-title">Пространство</h2>

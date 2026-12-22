@@ -151,6 +151,7 @@ table.raw td.empty { text-align: center; color: var(--muted); padding: 20px; }
 ul.menu-tree { list-style: none; margin: 0; padding-left: 10px; }
 ul.menu-tree li { margin: 2px 0; }
 ul.menu-tree ul { list-style: none; border-left: 1px dashed var(--line); padding-left: 12px; margin: 2px 0; }
+.menu-tree { width: max-content; min-width: 100%; }
 
 details.mt-branch > summary {
   display: flex;
@@ -176,7 +177,7 @@ details.mt-branch[open] > summary::before { content: "▾"; }
 
 details.mt-branch > ul { margin-top: 2px; }
 
-.mt-node { display: block; padding: 3px 6px; border-radius: 5px; font-size: 13px; }
+.mt-node { display: block; width: max-content; min-width: 100%; white-space: nowrap; padding: 3px 10px 3px 6px; border-radius: 5px; font-size: 13px; }
 ul.menu-tree > li > a.mt-node { padding-left: 16px; }
 a.mt-node { color: var(--fg); text-decoration: none; }
 a.mt-node:hover { background: #f0f2f5; color: var(--accent); }
