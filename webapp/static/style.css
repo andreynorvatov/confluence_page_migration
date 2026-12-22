@@ -192,28 +192,12 @@ a.mt-node.sel { background: #e8f0fe; color: var(--accent); font-weight: 600; }
 a.mt-node.undl { color: var(--muted); }
 a.mt-node.undl:hover { color: var(--accent); }
 
-.row-actions { margin: 0; white-space: nowrap; }
-
-table.raw td.row-actions, table.raw th.col-actions {
-  position: sticky;
-  left: 0;
-  background: var(--card);
-  z-index: 1;
+table.raw td.col-title {
+  white-space: normal;
+  max-width: 260px;
+  min-width: 140px;
+  word-break: break-word;
 }
-table.raw th.col-actions { background: #f0f2f5; z-index: 2; }
-
-button.mini {
-  background: var(--card);
-  color: var(--accent);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 2px 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-button.mini:hover:not(:disabled) { border-color: var(--accent); }
-button.mini:disabled { opacity: .5; cursor: default; }
 
 /* --- карточка просмотра страницы --- */
 
