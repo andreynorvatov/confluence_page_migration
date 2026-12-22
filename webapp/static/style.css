@@ -93,6 +93,21 @@ ul.tree ul { list-style: none; border-left: 1px dashed var(--line); padding-left
 
 .node.dl { font-weight: 600; }
 
+.row-actions { margin-left: 8px; }
+
+button.mini {
+  background: var(--card);
+  color: var(--accent);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+button.mini:hover:not(:disabled) { border-color: var(--accent); }
+button.mini:disabled { opacity: .5; cursor: default; }
+
 pre.log {
   background: #0f172a;
   color: #e2e8f0;

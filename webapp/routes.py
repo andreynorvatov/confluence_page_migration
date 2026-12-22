@@ -110,3 +110,18 @@ async def task_upload(request: Request):
     """Запустить глобальный `upload` (всё из downloads/)."""
     manager.start("upload", lambda progress: run_upload(None, progress))
     return _task_fragment(request)
+
+
+@router.post("/tree/{page_id}/download", response_class=HTMLResponse)
+async def tree_download(request: Request, page_id: str):
+    """Перекачать одну страницу из дерева (с записью в БД)."""
+    manager.start("download", lambda progress: run_download(page_id, progress))
+    return _task_fragment(request)
+
+
+@router.post("/tree/{page_id}/upload", response_class=HTMLResponse)
+async def tree_upload(request: Request, page_id: str):
+    """Залить одну страницу из дерева в целевой Confluence."""
+    json_path = downloads_dir() / f"page_{page_id}" / f"page_{page_id}.json"
+    manager.start("upload", lambda progress: run_upload(str(json_path), progress))
+    return _task_fragment(request)

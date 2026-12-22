@@ -1,14 +1,18 @@
 {% extends "base.html" %}
 
-{% macro render(node) %}
+{% macro render(node, task) %}
 <li>
   {% if node.downloaded %}
     <span class="node dl">{{ node.title }} <span class="muted">({{ node.page_id }})</span></span>
+    <span class="row-actions">
+      <button class="mini" hx-post="/tree/{{ node.page_id }}/download" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Скачать</button>
+      <button class="mini" hx-post="/tree/{{ node.page_id }}/upload" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Залить</button>
+    </span>
   {% else %}
     <span class="node muted">{{ node.title }}</span>
   {% endif %}
   {% if node.children %}
-  <ul>{% for child in node.children %}{{ render(child) }}{% endfor %}</ul>
+  <ul>{% for child in node.children %}{{ render(child, task) }}{% endfor %}</ul>
   {% endif %}
 </li>
 {% endmacro %}
@@ -19,9 +23,11 @@
 {% block content %}
 <h1>Скачанные страницы (дерево)</h1>
 
+{% include "_task_status.html" %}
+
 {% if roots %}
 <ul class="tree">
-  {% for node in roots %}{{ render(node) }}{% endfor %}
+  {% for node in roots %}{{ render(node, task) }}{% endfor %}
 </ul>
 {% else %}
 <p class="muted">Пусто — ничего не скачано.</p>
