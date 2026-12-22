@@ -22,18 +22,18 @@
     </main>
   </div>
   <script>
-    // Запоминаем свёрнутые ветки меню между переходами по страницам.
+    // Запоминаем раскрытые/свёрнутые ветки меню между переходами по страницам.
     (function () {
-      var KEY = "cm_collapsed_branches";
-      var collapsed;
-      try { collapsed = new Set(JSON.parse(localStorage.getItem(KEY) || "[]")); }
-      catch (e) { collapsed = new Set(); }
+      var KEY = "cm_menu_state";
+      var state;
+      try { state = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; }
+      catch (e) { state = {}; }
       document.querySelectorAll("details.mt-branch[data-id]").forEach(function (d) {
         var id = d.dataset.id;
-        if (collapsed.has(id)) { d.open = false; }
+        if (Object.prototype.hasOwnProperty.call(state, id)) { d.open = !!state[id]; }
         d.addEventListener("toggle", function () {
-          if (d.open) { collapsed.delete(id); } else { collapsed.add(id); }
-          try { localStorage.setItem(KEY, JSON.stringify(Array.from(collapsed))); } catch (e) {}
+          state[id] = d.open;
+          try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
         });
       });
       // Текущая открытая страница всегда видна: раскрываем её ветки.
