@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Инфо — Confluence Migration{% endblock %}
+{% block nav_info %}active{% endblock %}
+
+{% block content %}
+<h1>Страницы (таблица <code>pages</code>)</h1>
+
+<div class="summary">
+  <span class="chip">Всего: <b>{{ summary.total }}</b></span>
+  <span class="chip">Скачано: <b>{{ summary.downloaded }}</b></span>
+  <span class="chip">Требуют обновления: <b>{{ summary.needs_update }}</b></span>
+  <span class="chip">С ошибками: <b>{{ summary.errors }}</b></span>
+  <span class="chip">Последний check: <b>{{ summary.last_check or "—" }}</b></span>
+</div>
+
+<div class="table-wrap">
+  <table class="raw">
+    <thead>
+      <tr>{% for c in columns %}<th>{{ c }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        {% for c in columns %}<td>{{ row[c] if row[c] is not none else "" }}</td>{% endfor %}
+      </tr>
+      {% else %}
+      <tr><td class="empty" colspan="{{ columns|length }}">Пусто</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
