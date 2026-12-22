@@ -24,6 +24,7 @@ async def fetch_page_and_children(
     base_url: str,
     semaphore: asyncio.Semaphore,
     progress: Progress,
+    parent_id: str = None,
 ) -> tuple:
     """Получает страницу и её дочерние страницы с обработкой пагинации."""
     async with semaphore:
@@ -57,6 +58,7 @@ async def fetch_page_and_children(
                             "title": child.get("title"),
                             "last_modified": child.get("version", {}).get("when"),
                             "url": f"{base_url}/pages/viewpage.action?pageId={child.get('id')}",
+                            "position": child.get("position"),
                         }
                         for child in results
                     ])
@@ -73,6 +75,8 @@ async def fetch_page_and_children(
                 "title": page_data.get("title"),
                 "last_modified": page_data.get("version", {}).get("when"),
                 "url": f"{base_url}/pages/viewpage.action?pageId={page_id}",
+                "parent_id": str(parent_id) if parent_id else None,
+                "position": page_data.get("position"),
             }
 
             return page_info, children
@@ -98,8 +102,9 @@ async def get_pages_tree_async(config: dict, space_key: str, root_page_id: str =
     async with aiohttp.ClientSession(cookies=cookies, auth=auth) as session:
 
         if root_page_id:
-            # BFS обход дерева страниц
-            queue = [str(root_page_id)]
+            # BFS обход дерева страниц; в очереди — (page_id, parent_id)
+            queue = [(str(root_page_id), None)]
+            queued = {str(root_page_id)}
             processed = set()
 
             while queue:
@@ -108,10 +113,13 @@ async def get_pages_tree_async(config: dict, space_key: str, root_page_id: str =
                 queue = queue[MAX_CONCURRENT_REQUESTS * 2:]
 
                 # Создаём задачи для всех страниц текущего уровня
-                tasks = [fetch_page_and_children(session, pid, base_url, semaphore, progress) for pid in current_level]
+                tasks = [
+                    fetch_page_and_children(session, pid, base_url, semaphore, progress, parent)
+                    for pid, parent in current_level
+                ]
                 results = await asyncio.gather(*tasks, return_exceptions=True)
 
-                for page_id, result in zip(current_level, results):
+                for (page_id, parent_id), result in zip(current_level, results):
                     # Нормализуем page_id к строке
                     page_id = str(page_id)
 
@@ -132,8 +140,9 @@ async def get_pages_tree_async(config: dict, space_key: str, root_page_id: str =
                     # Добавляем детей в очередь (только необработанные)
                     for child in children:
                         child_id = str(child["id"])
-                        if child_id not in processed and child_id not in queue:
-                            queue.append(child_id)
+                        if child_id not in processed and child_id not in queued:
+                            queued.add(child_id)
+                            queue.append((child_id, page_id))
         else:
             # Получаем все страницы пространства с обработкой пагинации
             pages = []
@@ -202,6 +211,8 @@ async def check_pages_async(config: dict, db: AsyncDatabase, space_key: str, roo
             space_key=space_key,
             page_url=page_data.get("url"),
             last_sync_date=None,
+            parent_id=page_data.get("parent_id"),
+            position=page_data.get("position"),
         )
         await db.upsert_page(page)
         progress.advance()

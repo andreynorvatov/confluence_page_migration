@@ -31,8 +31,13 @@ def _read_page_json(page_dir: Path) -> dict | None:
         return None
 
 
-def build_tree(downloads_dir: Path) -> list[TreeNode]:
-    """Строит лес узлов (корни) по всем скачанным страницам."""
+def build_tree(downloads_dir: Path, positions: dict[str, int] | None = None) -> list[TreeNode]:
+    """Строит лес узлов (корни) по всем скачанным страницам.
+
+    `positions` — карта `page_id -> position` из БД (ручной порядок Confluence);
+    если порядок для узла неизвестен, он уходит в конец и сортируется по имени.
+    """
+    positions = positions or {}
     if not downloads_dir.exists():
         return []
 
@@ -94,7 +99,13 @@ def build_tree(downloads_dir: Path) -> list[TreeNode]:
     roots = [node for pid, node in nodes.items() if pid not in child_ids]
 
     def sort_nodes(items: list[TreeNode]) -> None:
-        items.sort(key=lambda n: (not n.downloaded, n.title.lower()))
+        # Порядок как в Confluence (position), затем — по имени; без позиции в конец.
+        items.sort(key=lambda n: (
+            positions.get(n.page_id) is None,
+            positions.get(n.page_id, 0),
+            not n.downloaded,
+            n.title.lower(),
+        ))
         for item in items:
             sort_nodes(item.children)
 

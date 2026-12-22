@@ -38,6 +38,8 @@ PAGES_COLUMNS = [
     "space_key",
     "page_url",
     "is_deleted",
+    "parent_id",
+    "position",
 ]
 
 
@@ -71,6 +73,18 @@ async def title_to_id_map() -> dict[str, str]:
     return {r["page_title"]: r["page_id"] for r in rows if r.get("page_title")}
 
 
+async def position_map() -> dict[str, int]:
+    """page_id → position (ручной порядок страниц в источнике)."""
+    db = AsyncDatabase()
+    await db._init_db()
+    rows = await db.get_all_rows_raw(include_deleted=True)
+    return {
+        str(r["page_id"]): r["position"]
+        for r in rows
+        if r.get("position") is not None
+    }
+
+
 def get_summary(rows: list[dict]) -> dict:
     """Сводка по страницам: всего / скачано / изменилось / с ошибками / время check."""
     dl = downloads_dir()
@@ -93,7 +107,7 @@ async def info_page(request: Request):
         request,
         "info.html",
         {
-            "roots": build_tree(downloads_dir()),
+            "roots": build_tree(downloads_dir(), await position_map()),
             "rows": rows,
             "summary": get_summary(rows),
             "columns": PAGES_COLUMNS,
@@ -123,7 +137,7 @@ async def page_view(request: Request, page_id: str):
         request,
         "page.html",
         {
-            "roots": build_tree(downloads_dir()),
+            "roots": build_tree(downloads_dir(), await position_map()),
             "page": page,
             "missing": data is None,
             "selected": str(page_id),

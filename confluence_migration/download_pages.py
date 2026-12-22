@@ -417,6 +417,8 @@ async def run_download(page_id: str | None = None, progress: Progress | None = N
                         space_key=SPACE_KEY.upper(),
                         page_url=page_info.get("url"),
                         last_sync_date=None,
+                        parent_id=page_info.get("parent_id"),
+                        position=page_info.get("position"),
                     ))
                 pages = await db.get_all_pages()
 
@@ -475,6 +477,8 @@ async def run_download_tree(root_page_id: str, progress: Progress | None = None)
                 last_edited_date=info["last_modified"],
                 space_key=SPACE_KEY or None,
                 page_url=info.get("url"),
+                parent_id=info.get("parent_id"),
+                position=info.get("position"),
             )
             await db.upsert_page(page)
             pages.append(page)

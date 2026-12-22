@@ -24,6 +24,8 @@ class ConfluencePage:
         space_key: str = None,
         page_url: str = None,
         is_deleted: bool = False,
+        parent_id: str = None,
+        position: int = None,
     ):
         self.page_id = page_id
         self.page_title = page_title
@@ -36,6 +38,8 @@ class ConfluencePage:
         self.space_key = space_key
         self.page_url = page_url
         self.is_deleted = is_deleted
+        self.parent_id = str(parent_id) if parent_id is not None else None
+        self.position = position
 
     def __repr__(self):
         return f"ConfluencePage(id={self.page_id}, title={self.page_title}, needs_update={self.needs_update})"
@@ -59,7 +63,7 @@ class AsyncDatabase:
             await conn.close()
 
     async def _init_db(self):
-        """Инициализирует базу данных и создаёт таблицу."""
+        """Инициализирует базу данных, создаёт таблицу и достраивает схему."""
         async with self.get_connection() as conn:
             await conn.execute("""
                 CREATE TABLE IF NOT EXISTS pages (
@@ -73,12 +77,22 @@ class AsyncDatabase:
                     last_update_error TEXT,
                     space_key TEXT,
                     page_url TEXT,
-                    is_deleted BOOLEAN DEFAULT FALSE
+                    is_deleted BOOLEAN DEFAULT FALSE,
+                    parent_id TEXT,
+                    position INTEGER
                 )
             """)
             await conn.execute("CREATE INDEX IF NOT EXISTS idx_pages_title ON pages(page_title)")
             await conn.execute("CREATE INDEX IF NOT EXISTS idx_pages_needs_update ON pages(needs_update)")
             await conn.execute("CREATE INDEX IF NOT EXISTS idx_pages_space ON pages(space_key)")
+
+            # Миграция для баз, созданных до появления иерархии.
+            cursor = await conn.execute("PRAGMA table_info(pages)")
+            existing = {row[1] for row in await cursor.fetchall()}
+            if "parent_id" not in existing:
+                await conn.execute("ALTER TABLE pages ADD COLUMN parent_id TEXT")
+            if "position" not in existing:
+                await conn.execute("ALTER TABLE pages ADD COLUMN position INTEGER")
 
     async def get_page(self, page_id: str) -> Optional[ConfluencePage]:
         """Получает страницу по ID."""
@@ -101,7 +115,9 @@ class AsyncDatabase:
                     last_update_error=row["last_update_error"],
                     space_key=row["space_key"],
                     page_url=row["page_url"],
-                    is_deleted=bool(row["is_deleted"])
+                    is_deleted=bool(row["is_deleted"]),
+                    parent_id=row["parent_id"],
+                    position=row["position"],
                 )
         return None
 
@@ -128,7 +144,9 @@ class AsyncDatabase:
                     last_update_error=row["last_update_error"],
                     space_key=row["space_key"],
                     page_url=row["page_url"],
-                    is_deleted=bool(row["is_deleted"])
+                    is_deleted=bool(row["is_deleted"]),
+                    parent_id=row["parent_id"],
+                    position=row["position"],
                 )
                 for row in rows
             ]
@@ -153,14 +171,15 @@ class AsyncDatabase:
                 INSERT INTO pages (
                     page_id, page_title, last_edited_date, last_check_date, last_sync_date,
                     needs_update, update_attempts, last_update_error,
-                    space_key, page_url, is_deleted
+                    space_key, page_url, is_deleted, parent_id, position
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     page.page_id, page.page_title, page.last_edited_date,
                     page.last_check_date, page.last_sync_date, page.needs_update, page.update_attempts,
-                    page.last_update_error, page.space_key, page.page_url, page.is_deleted
+                    page.last_update_error, page.space_key, page.page_url, page.is_deleted,
+                    page.parent_id, page.position
                 )
             )
 
@@ -179,13 +198,16 @@ class AsyncDatabase:
                     last_update_error = ?,
                     space_key = ?,
                     page_url = ?,
-                    is_deleted = ?
+                    is_deleted = ?,
+                    parent_id = ?,
+                    position = ?
                 WHERE page_id = ?
                 """,
                 (
                     page.page_title, page.last_edited_date, page.last_check_date,
                     page.last_sync_date, page.needs_update, page.update_attempts, page.last_update_error,
-                    page.space_key, page.page_url, page.is_deleted, page.page_id
+                    page.space_key, page.page_url, page.is_deleted, page.parent_id, page.position,
+                    page.page_id
                 )
             )
 
@@ -285,7 +307,9 @@ class AsyncDatabase:
                     last_update_error=row["last_update_error"],
                     space_key=row["space_key"],
                     page_url=row["page_url"],
-                    is_deleted=bool(row["is_deleted"])
+                    is_deleted=bool(row["is_deleted"]),
+                    parent_id=row["parent_id"],
+                    position=row["position"],
                 )
                 for row in rows
             ]
@@ -314,7 +338,9 @@ class AsyncDatabase:
                     last_update_error=row["last_update_error"],
                     space_key=row["space_key"],
                     page_url=row["page_url"],
-                    is_deleted=bool(row["is_deleted"])
+                    is_deleted=bool(row["is_deleted"]),
+                    parent_id=row["parent_id"],
+                    position=row["position"],
                 )
                 for row in rows
             ]
