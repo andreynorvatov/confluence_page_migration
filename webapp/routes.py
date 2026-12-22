@@ -8,6 +8,11 @@ from fastapi.templating import Jinja2Templates
 
 from confluence_migration.db import AsyncDatabase
 from confluence_migration.config import PROJECT_ROOT, DOWNLOADS_DIR
+from confluence_migration.check_pages import run_check
+from confluence_migration.download_pages import run_download
+from confluence_migration.upload_pages import run_upload
+
+from .tasks import manager
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -55,5 +60,41 @@ async def info_page(request: Request):
     return templates.TemplateResponse(
         request,
         "info.html",
-        {"rows": rows, "summary": summary, "columns": PAGES_COLUMNS},
+        {"rows": rows, "summary": summary, "columns": PAGES_COLUMNS, "task": manager.snapshot()},
     )
+
+
+def _task_fragment(request: Request) -> HTMLResponse:
+    """HTML-фрагмент блока задач (кнопки + статус + лог)."""
+    return templates.TemplateResponse(
+        request,
+        "_task_status.html",
+        {"task": manager.snapshot()},
+    )
+
+
+@router.get("/tasks/status", response_class=HTMLResponse)
+async def task_status(request: Request):
+    """Текущий статус задачи — цель HTMX-опроса."""
+    return _task_fragment(request)
+
+
+@router.post("/tasks/check", response_class=HTMLResponse)
+async def task_check(request: Request):
+    """Запустить `check` (обход источника + пометка изменившихся)."""
+    manager.start("check", lambda progress: run_check(progress))
+    return _task_fragment(request)
+
+
+@router.post("/tasks/download", response_class=HTMLResponse)
+async def task_download(request: Request):
+    """Запустить глобальный `download` (семантика CLI)."""
+    manager.start("download", lambda progress: run_download(None, progress))
+    return _task_fragment(request)
+
+
+@router.post("/tasks/upload", response_class=HTMLResponse)
+async def task_upload(request: Request):
+    """Запустить глобальный `upload` (всё из downloads/)."""
+    manager.start("upload", lambda progress: run_upload(None, progress))
+    return _task_fragment(request)

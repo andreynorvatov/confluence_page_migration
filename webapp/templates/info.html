@@ -5,6 +5,8 @@
 {% block content %}
 <h1>Страницы (таблица <code>pages</code>)</h1>
 
+{% include "_task_status.html" %}
+
 <div class="summary">
   <span class="chip">Всего: <b>{{ summary.total }}</b></span>
   <span class="chip">Скачано: <b>{{ summary.downloaded }}</b></span>

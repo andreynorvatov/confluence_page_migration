@@ -65,3 +65,34 @@ table.raw th, table.raw td {
 table.raw th { background: #f0f2f5; position: sticky; top: 0; font-weight: 600; }
 table.raw tr:hover td { background: #fafbfc; }
 table.raw td.empty { text-align: center; color: var(--muted); padding: 20px; }
+
+.actions { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+
+.actions button {
+  background: var(--accent);
+  color: #fff;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.actions button:hover:not(:disabled) { filter: brightness(1.08); }
+.actions button:disabled { opacity: .5; cursor: default; }
+
+.task-status { margin-bottom: 16px; }
+
+.chip.err { border-color: #e5484d; color: #e5484d; }
+
+pre.log {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  max-height: 260px;
+  overflow: auto;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  margin: 0;
+}
