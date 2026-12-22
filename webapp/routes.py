@@ -13,6 +13,7 @@ from confluence_migration.download_pages import run_download
 from confluence_migration.upload_pages import run_upload
 
 from .tasks import manager
+from .tree import build_tree
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -61,6 +62,17 @@ async def info_page(request: Request):
         request,
         "info.html",
         {"rows": rows, "summary": summary, "columns": PAGES_COLUMNS, "task": manager.snapshot()},
+    )
+
+
+@router.get("/tree", response_class=HTMLResponse)
+async def tree_page(request: Request):
+    """Раздел downloads: дерево скачанных страниц с вложенностью."""
+    roots = build_tree(downloads_dir())
+    return templates.TemplateResponse(
+        request,
+        "tree.html",
+        {"roots": roots, "task": manager.snapshot()},
     )
 
 
