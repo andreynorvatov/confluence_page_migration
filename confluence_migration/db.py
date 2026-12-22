@@ -133,6 +133,18 @@ class AsyncDatabase:
                 for row in rows
             ]
 
+    async def get_all_rows_raw(self, include_deleted: bool = True) -> List[dict]:
+        """Все строки таблицы pages как есть — все колонки, без преобразования."""
+        query = "SELECT * FROM pages"
+        if not include_deleted:
+            query += " WHERE is_deleted = FALSE"
+        query += " ORDER BY page_title"
+
+        async with self.get_connection() as conn:
+            cursor = await conn.execute(query)
+            rows = await cursor.fetchall()
+            return [dict(row) for row in rows]
+
     async def insert_page(self, page: ConfluencePage):
         """Добавляет новую страницу."""
         async with self.get_connection() as conn:

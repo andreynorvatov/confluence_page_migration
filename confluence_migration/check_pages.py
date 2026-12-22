@@ -8,6 +8,7 @@ import time
 import aiohttp
 
 from .db import AsyncDatabase, ConfluencePage
+from .progress import Progress, DEFAULT_PROGRESS, RunResult
 from .config import (
     load_confluence_config,
     parse_cookies,
@@ -21,7 +22,8 @@ async def fetch_page_and_children(
     session: aiohttp.ClientSession,
     page_id: str,
     base_url: str,
-    semaphore: asyncio.Semaphore
+    semaphore: asyncio.Semaphore,
+    progress: Progress,
 ) -> tuple:
     """Получает страницу и её дочерние страницы с обработкой пагинации."""
     async with semaphore:
@@ -29,7 +31,7 @@ async def fetch_page_and_children(
             # Получаем данные страницы
             async with session.get(f"{base_url}/rest/api/content/{page_id}?expand=version") as resp:
                 if resp.status != 200:
-                    print(f"  ⚠ Страница {page_id}: HTTP {resp.status}")
+                    progress.log(f"  ⚠ Страница {page_id}: HTTP {resp.status}")
                     return None, []
                 page_data = await resp.json()
 
@@ -76,14 +78,16 @@ async def fetch_page_and_children(
             return page_info, children
 
         except Exception as e:
-            print(f"  ⚠ Ошибка получения страницы {page_id}: {e}")
+            progress.log(f"  ⚠ Ошибка получения страницы {page_id}: {e}")
             return None, []
 
 
-async def get_pages_tree_async(config: dict, space_key: str, root_page_id: str = None) -> list:
+async def get_pages_tree_async(config: dict, space_key: str, root_page_id: str = None,
+                               progress: Progress | None = None) -> list:
     """
     Получает список страниц пространства асинхронно с использованием BFS.
     """
+    progress = progress or DEFAULT_PROGRESS
     base_url = config["url"]
     pages = []
     semaphore = asyncio.Semaphore(MAX_CONCURRENT_REQUESTS)
@@ -104,7 +108,7 @@ async def get_pages_tree_async(config: dict, space_key: str, root_page_id: str =
                 queue = queue[MAX_CONCURRENT_REQUESTS * 2:]
 
                 # Создаём задачи для всех страниц текущего уровня
-                tasks = [fetch_page_and_children(session, pid, base_url, semaphore) for pid in current_level]
+                tasks = [fetch_page_and_children(session, pid, base_url, semaphore, progress) for pid in current_level]
                 results = await asyncio.gather(*tasks, return_exceptions=True)
 
                 for page_id, result in zip(current_level, results):
@@ -167,17 +171,20 @@ async def get_pages_tree_async(config: dict, space_key: str, root_page_id: str =
     return pages
 
 
-async def check_pages_async(config: dict, db: AsyncDatabase, space_key: str, root_page_id: str = None):
+async def check_pages_async(config: dict, db: AsyncDatabase, space_key: str, root_page_id: str = None,
+                            progress: Progress | None = None):
     """Проверяет страницы Confluence и обновляет базу данных."""
+    progress = progress or DEFAULT_PROGRESS
 
-    print(f"Получение страниц из Confluence (пространство: {space_key})...")
+    progress.log(f"Получение страниц из Confluence (пространство: {space_key})...")
     if root_page_id:
-        print(f"Корневая страница: {root_page_id}")
-    print(f"Максимум одновременных запросов: {MAX_CONCURRENT_REQUESTS}")
+        progress.log(f"Корневая страница: {root_page_id}")
+    progress.log(f"Максимум одновременных запросов: {MAX_CONCURRENT_REQUESTS}")
 
     # Получаем страницы из Confluence
-    confluence_pages = await get_pages_tree_async(config, space_key, root_page_id)
-    print(f"Найдено страниц: {len(confluence_pages)}")
+    confluence_pages = await get_pages_tree_async(config, space_key, root_page_id, progress)
+    progress.log(f"Найдено страниц: {len(confluence_pages)}")
+    progress.set_total(len(confluence_pages))
 
     # Формируем множество актуальных ID страниц (нормализованных к строке)
     current_page_ids = set()
@@ -197,6 +204,7 @@ async def check_pages_async(config: dict, db: AsyncDatabase, space_key: str, roo
             last_sync_date=None,
         )
         await db.upsert_page(page)
+        progress.advance()
 
     # Проверяем, не были ли удалены страницы, которые есть в БД
     all_db_pages = await db.get_all_pages(include_deleted=False)
@@ -204,9 +212,9 @@ async def check_pages_async(config: dict, db: AsyncDatabase, space_key: str, roo
         # Нормализуем сравнение ID
         if str(db_page.page_id) not in current_page_ids:
             await db.mark_page_as_deleted(db_page.page_id)
-            print(f"  Удалена страница: {db_page.page_title} (ID: {db_page.page_id})")
+            progress.log(f"  Удалена страница: {db_page.page_title} (ID: {db_page.page_id})")
 
-    print("\nПроверка завершена")
+    progress.log("\nПроверка завершена")
 
     # Выводим результат
     all_pages = await db.get_all_pages()
@@ -221,18 +229,22 @@ async def check_pages_async(config: dict, db: AsyncDatabase, space_key: str, roo
     if error_pages:
         db.print_pages_table(error_pages, "С ошибками")
 
+    return len(confluence_pages)
 
-async def main():
+
+async def run_check(progress: Progress | None = None) -> RunResult:
+    """Тело команды `check`: обход источника, upsert в БД, пометка изменившихся."""
+    progress = progress or DEFAULT_PROGRESS
     config = load_confluence_config()
 
     # Проверка конфигурации
     if not config.get("url"):
-        print("Ошибка: не указан CONFLUENCE_URL в .env")
-        return
+        progress.log("Ошибка: не указан CONFLUENCE_URL в .env")
+        return RunResult(ok=False, errors=["Не указан CONFLUENCE_URL"])
 
     if not config.get("cookie") and not (config.get("username") and config.get("token")):
-        print("Ошибка: укажите CONFLUENCE_COOKIE или CONFLUENCE_USERNAME и CONFLUENCE_TOKEN в .env")
-        return
+        progress.log("Ошибка: укажите CONFLUENCE_COOKIE или CONFLUENCE_USERNAME и CONFLUENCE_TOKEN в .env")
+        return RunResult(ok=False, errors=["Не заданы креды источника"])
 
     # Инициализируем базу данных
     db = AsyncDatabase()
@@ -241,13 +253,32 @@ async def main():
     # Замер времени выполнения
     start_time = time.perf_counter()
 
+    found: int | None = None
+    error: str | None = None
     try:
-        await check_pages_async(config, db, SPACE_KEY.upper(), ROOT_PAGE_ID or None)
+        found = await check_pages_async(config, db, SPACE_KEY.upper(), ROOT_PAGE_ID or None, progress)
     except Exception as e:
-        print(f"Ошибка: {e}")
+        error = str(e)
+        progress.log(f"Ошибка: {e}")
 
     elapsed_time = time.perf_counter() - start_time
-    print(f"\n⏱ Время выполнения: {elapsed_time:.2f} сек")
+    progress.log(f"\n⏱ Время выполнения: {elapsed_time:.2f} сек")
+
+    if error:
+        return RunResult(ok=False, total=found or 0, errors=[error])
+
+    if not found:
+        # Ничего не нашли (или не смогли достучаться: 401/сеть) — это не успех.
+        message = "Страницы не найдены — проверьте доступ и креды источника"
+        progress.log(message)
+        return RunResult(ok=False, total=0, errors=[message])
+
+    return RunResult(ok=True, total=found, success=found)
+
+
+async def main():
+    """CLI-обёртка: `uv run main.py check`."""
+    await run_check()
 
 
 if __name__ == "__main__":

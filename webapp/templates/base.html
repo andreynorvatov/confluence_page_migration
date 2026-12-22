@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Confluence Migration{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/htmx.min.js"></script>
+</head>
+<body>
+  <div class="app">
+    <aside class="menu">
+      <div class="brand">Confluence Migration</div>
+      <nav class="menu-nav">
+        <a href="/" class="{% block nav_info %}{% endblock %}">Администрирование</a>
+      </nav>
+      {% include "_menu_tree.html" %}
+    </aside>
+    <div class="menu-resizer" title="Потяните, чтобы изменить ширину меню"></div>
+    <main class="main">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  <script>
+    // Запоминаем раскрытые/свёрнутые ветки меню между переходами по страницам.
+    (function () {
+      var KEY = "cm_menu_state";
+      var state;
+      try { state = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; }
+      catch (e) { state = {}; }
+      document.querySelectorAll("details.mt-branch[data-id]").forEach(function (d) {
+        var id = d.dataset.id;
+        if (Object.prototype.hasOwnProperty.call(state, id)) { d.open = !!state[id]; }
+        d.addEventListener("toggle", function () {
+          state[id] = d.open;
+          try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+        });
+      });
+      // Текущая открытая страница всегда видна: раскрываем её ветки.
+      var sel = document.querySelector("a.mt-node.sel");
+      if (sel) {
+        var branch = sel.closest("details.mt-branch");
+        while (branch) {
+          branch.open = true;
+          branch = branch.parentElement ? branch.parentElement.closest("details.mt-branch") : null;
+        }
+        // и прокручиваем меню к ней
+        var menu = document.querySelector(".menu");
+        if (menu) {
+          var mr = menu.getBoundingClientRect();
+          var sr = sel.getBoundingClientRect();
+          if (sr.top < mr.top || sr.bottom > mr.bottom) {
+            menu.scrollTop += (sr.top - mr.top) - (mr.height - sr.height) / 2;
+          }
+        }
+      }
+    })();
+
+    // Ширина левого меню — тянется мышкой, запоминается.
+    (function () {
+      var resizer = document.querySelector(".menu-resizer");
+      var menu = document.querySelector(".menu");
+      if (!resizer || !menu) return;
+      var KEY = "cm_menu_width";
+      var saved = parseInt(localStorage.getItem(KEY) || "", 10);
+      if (saved) { menu.style.width = saved + "px"; }
+      var dragging = false;
+      function clamp(w) { return Math.min(Math.max(w, 160), 640); }
+      resizer.addEventListener("pointerdown", function (e) {
+        dragging = true;
+        resizer.classList.add("dragging");
+        try { resizer.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+      });
+      resizer.addEventListener("pointermove", function (e) {
+        if (!dragging) return;
+        menu.style.width = clamp(e.clientX - menu.getBoundingClientRect().left) + "px";
+      });
+      function stop() {
+        if (!dragging) return;
+        dragging = false;
+        resizer.classList.remove("dragging");
+        try { localStorage.setItem(KEY, String(parseInt(menu.style.width, 10))); } catch (err) {}
+      }
+      resizer.addEventListener("pointerup", stop);
+      resizer.addEventListener("pointercancel", stop);
+    })();
+  </script>
+</body>
+</html>

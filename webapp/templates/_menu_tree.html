@@ -1,0 +1,25 @@
+{% macro node_link(node, selected, depth=0) %}
+{% set cls = "mt-node" ~ (" undl" if not node.downloaded else "") ~ (" sel" if selected == node.page_id else "") %}
+<li>
+  {% if node.children %}
+  <details class="mt-branch" data-id="{{ node.page_id }}"{% if depth == 0 %} open{% endif %}>
+    <summary>
+      <a class="{{ cls }}" href="/page/{{ node.page_id }}" onclick="event.stopPropagation()">{{ node.title }}</a>
+    </summary>
+    <ul class="menu-tree">{% for child in node.children %}{{ node_link(child, selected, depth + 1) }}{% endfor %}</ul>
+  </details>
+  {% else %}
+  <a class="{{ cls }}" href="/page/{{ node.page_id }}">{{ node.title }}</a>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{% if roots %}
+<h2 class="menu-title">Пространство</h2>
+<ul class="menu-tree">
+  {% for root in roots %}{{ node_link(root, selected, 0) }}{% endfor %}
+</ul>
+{% else %}
+<h2 class="menu-title">Пространство</h2>
+<p class="muted menu-empty">Ничего не скачано.</p>
+{% endif %}

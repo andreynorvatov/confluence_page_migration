@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Администрирование — Confluence Migration{% endblock %}
+{% block nav_info %}active{% endblock %}
+
+{% block content %}
+<h1>Администрирование</h1>
+
+{% include "_task_status.html" %}
+
+<div class="pageid-box">
+  <label for="tree-root">Скачать страницу со всеми вложенными — pageId:</label>
+  <input id="tree-root" type="text" inputmode="numeric" placeholder="например 703206430">
+  <button class="btn-primary"
+          hx-post="/tasks/download-tree"
+          hx-vals='js:{root_page_id: document.getElementById("tree-root").value}'
+          hx-target="#task" hx-swap="outerHTML">Скачать с вложенными</button>
+</div>
+
+<div class="summary">
+  <span class="chip">Всего: <b>{{ summary.total }}</b></span>
+  <span class="chip">Скачано: <b>{{ summary.downloaded }}</b></span>
+  <span class="chip">Требуют обновления: <b>{{ summary.needs_update }}</b></span>
+  <span class="chip">С ошибками: <b>{{ summary.errors }}</b></span>
+  <span class="chip">Последний check: <b>{{ summary.last_check or "—" }}</b></span>
+</div>
+
+<div class="table-wrap">
+  <table class="raw">
+    <thead>
+      <tr>
+        <th class="col-actions">действия</th>
+        {% for c in columns %}<th>{{ c }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="row-actions">
+          <button class="mini" hx-post="/pages/{{ row.page_id }}/download" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Скачать</button>
+          <button class="mini" hx-post="/pages/{{ row.page_id }}/upload" hx-target="#task" hx-swap="outerHTML"{% if task.running %} disabled{% endif %}>Залить</button>
+        </td>
+        {% for c in columns %}<td>{{ row[c] if row[c] is not none else "" }}</td>{% endfor %}
+      </tr>
+      {% else %}
+      <tr><td class="empty" colspan="{{ columns|length + 1 }}">Пусто</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
