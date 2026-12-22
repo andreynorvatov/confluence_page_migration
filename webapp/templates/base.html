@@ -16,6 +16,7 @@
       </nav>
       {% include "_menu_tree.html" %}
     </aside>
+    <div class="menu-resizer" title="Потяните, чтобы изменить ширину меню"></div>
     <main class="main">
       {% block content %}{% endblock %}
     </main>
@@ -53,6 +54,36 @@
           }
         }
       }
+    })();
+
+    // Ширина левого меню — тянется мышкой, запоминается.
+    (function () {
+      var resizer = document.querySelector(".menu-resizer");
+      var menu = document.querySelector(".menu");
+      if (!resizer || !menu) return;
+      var KEY = "cm_menu_width";
+      var saved = parseInt(localStorage.getItem(KEY) || "", 10);
+      if (saved) { menu.style.width = saved + "px"; }
+      var dragging = false;
+      function clamp(w) { return Math.min(Math.max(w, 160), 640); }
+      resizer.addEventListener("pointerdown", function (e) {
+        dragging = true;
+        resizer.classList.add("dragging");
+        try { resizer.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+      });
+      resizer.addEventListener("pointermove", function (e) {
+        if (!dragging) return;
+        menu.style.width = clamp(e.clientX - menu.getBoundingClientRect().left) + "px";
+      });
+      function stop() {
+        if (!dragging) return;
+        dragging = false;
+        resizer.classList.remove("dragging");
+        try { localStorage.setItem(KEY, String(parseInt(menu.style.width, 10))); } catch (err) {}
+      }
+      resizer.addEventListener("pointerup", stop);
+      resizer.addEventListener("pointercancel", stop);
     })();
   </script>
 </body>
