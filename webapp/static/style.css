@@ -110,15 +110,16 @@ button.mini:disabled { opacity: .5; cursor: default; }
 
 /* --- раскладка «дерево слева + содержимое справа» --- */
 
-.layout2 { display: flex; gap: 16px; align-items: flex-start; }
-.sidebar { flex: 0 0 340px; width: 340px; max-width: 340px; }
+.layout2 { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.sidebar { flex: 1 1 260px; max-width: 360px; min-width: 220px; }
+.sidebar .tree { max-height: 68vh; overflow: auto; }
 .sidebar-title { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 4px 0 8px; }
 
 a.node.dl { color: var(--fg); text-decoration: none; }
 a.node.dl:hover { color: var(--accent); text-decoration: underline; }
 a.node.dl.sel { color: var(--accent); font-weight: 700; }
 
-.content { flex: 1 1 auto; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; }
+.content { flex: 2 1 420px; min-width: 300px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; }
 .page-head h1 { margin: 0 0 4px; }
 .page-meta { font-size: 12px; }
 .page-meta span { margin-right: 14px; }

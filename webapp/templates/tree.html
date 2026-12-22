@@ -60,6 +60,8 @@
         </div>
         {% endif %}
       </article>
+    {% elif missing %}
+      <p class="muted">Страница не скачана — JSON не найден в <code>downloads/</code>.</p>
     {% else %}
       <p class="muted">Выберите страницу в дереве слева.</p>
     {% endif %}
