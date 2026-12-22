@@ -19,9 +19,8 @@
 <div class="summary">
   <span class="chip">Всего: <b>{{ summary.total }}</b></span>
   <span class="chip">Скачано: <b>{{ summary.downloaded }}</b></span>
-  <span class="chip">Требуют обновления: <b>{{ summary.needs_update }}</b></span>
   <span class="chip">С ошибками: <b>{{ summary.errors }}</b></span>
-  <span class="chip">Последний check: <b>{{ summary.last_check | shortdt if summary.last_check else "—" }}</b></span>
+  <span class="chip">Последняя проверка: <b>{{ summary.last_check | shortdt if summary.last_check else "—" }}</b></span>
   <span class="chip" title="{{ summary.size_breakdown }}">Размер данных: <b>{{ summary.size_human }}</b></span>
 </div>
 

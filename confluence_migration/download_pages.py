@@ -1,19 +1,15 @@
 """
-Асинхронный скрипт для скачивания страниц из Confluence.
+Скачивание страниц Confluence в локальные копии.
 
-Режимы (через main.py или напрямую):
-  uv run main.py download <PAGE_ID>  — скачать одну страницу по ID
-  uv run main.py download            — скачать страницы с needs_update=1; если таких нет,
-                                       скачать все страницы (а при пустой БД — обойти источник)
-
-Содержимое страницы и вложения сохраняются в downloads/page_<ID>/.
+Основная операция — `run_update`: обходит источник в заданной области и по
+каждой странице решает — скачать, скачать поверх или только отметить
+проверенной. Содержимое и вложения сохраняются в downloads/page_<ID>/.
 """
 
 import json
 import asyncio
 import aiohttp
 import random
-import sys
 from datetime import datetime
 from pathlib import Path
 from atlassian import Confluence
@@ -282,7 +278,10 @@ async def process_page(
 
         # Размер скачанного контента (тело + вложения) — хранится в БД,
         # чтобы итоговый объём считался суммой, без обхода диска.
-        page.content_size = dir_bytes(Path(output_dir) / f"page_{page.page_id}")
+        # Ноль означает, что папка не найдена: не затираем прежнее значение.
+        size = dir_bytes(Path(output_dir) / f"page_{page.page_id}")
+        if size:
+            page.content_size = size
 
         # Обновляем last_edited_date из last_modified в JSON
         page.last_edited_date = page_data.get("last_modified")
@@ -290,11 +289,9 @@ async def process_page(
         if page_data.get("title"):
             page.page_title = page_data["title"]
 
-        # Обновляем БД: локальная копия теперь актуальна → снимаем needs_update
+        # Обновляем БД: локальная копия теперь актуальна
         page.last_sync_date = datetime.now().isoformat()
-        page.update_attempts = 0
         page.last_update_error = None
-        page.needs_update = False          # фикс: раньше флаг оставался True
         page.space_key = original_space_key  # Сохраняем оригинальный space_key
 
         # Строка могла отсутствовать в БД (скачивание по ID без check) — тогда вставляем.
@@ -314,7 +311,6 @@ async def process_page(
         progress.log(f"✗ Ошибка при обработке страницы {page.page_id}: {e}")
 
         # Обновляем БД с ошибкой
-        page.update_attempts += 1
         page.last_update_error = str(e)
         page.space_key = original_space_key  # Сохраняем оригинальный space_key
         await db.update_page(page)
@@ -354,106 +350,6 @@ async def _download_pages(
         success=success_count,
         errors=[f"{p.page_id}: {p.last_update_error}" for p in pages if p.last_update_error],
     )
-
-
-async def run_download(page_id: str | None = None, progress: Progress | None = None) -> RunResult:
-    """
-    Тело команды `download`.
-
-    - page_id задан: скачать одну страницу и записать её состояние в БД.
-    - page_id пуст: страницы с needs_update=1; если таких нет — все из БД;
-      если БД пуста — обход источника и скачивание всего.
-    """
-    progress = progress or DEFAULT_PROGRESS
-
-    # Загрузка конфигурации
-    config = load_confluence_config()
-
-    if not all([config["url"], config["cookie"]]):
-        progress.log("Ошибка: укажите CONFLUENCE_URL и CONFLUENCE_COOKIE в .env")
-        return RunResult(ok=False, errors=["Не заданы CONFLUENCE_URL / CONFLUENCE_COOKIE"])
-
-    # Разбираем строку Cookie в словарь
-    cookies = parse_cookies(config["cookie"])
-
-    # Инициализация Confluence
-    confluence = build_confluence(
-        url=config["url"],
-        cookies=cookies,
-        cloud=False
-    )
-
-    # Создаем директорию для загрузок (в корне проекта)
-    output_dir = PROJECT_ROOT / DOWNLOADS_DIR
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    # Режим: одна страница по ID или батч из БД
-    page_id_arg = page_id.strip() if page_id else None
-
-    db = AsyncDatabase()
-    await db._init_db()
-
-    async with aiohttp.ClientSession(cookies=cookies) as session:
-
-        if page_id_arg:
-            # Одиночный режим: скачать конкретную страницу и записать в БД
-            progress.log(f"Скачивание одной страницы (ID: {page_id_arg})")
-            progress.set_total(1)
-
-            page = await db.get_page(page_id_arg, include_deleted=True)
-            if page is None:
-                page = ConfluencePage(
-                    page_id=page_id_arg,
-                    page_title="",
-                    last_edited_date=None,
-                    space_key=SPACE_KEY.upper(),
-                )
-
-            ok = await process_page(session, confluence, db, page, str(output_dir), progress)
-            progress.advance()
-            errors = [] if ok else [f"Страница {page_id_arg} не скачана"]
-            return RunResult(ok=ok, total=1, success=1 if ok else 0, errors=errors)
-
-        # Батч-режим: страницы, требующие обновления
-        pages = await db.get_pages_needing_update()
-
-        if pages:
-            progress.log(f"Найдено страниц для обновления: {len(pages)}")
-        else:
-            # Ничего не помечено — скачиваем все известные страницы.
-            # Если БД пуста, сначала обходим пространство источника и наполняем БД.
-            pages = await db.get_all_pages()
-
-            if not pages:
-                progress.log("БД пуста — получаю список страниц из источника...")
-                tree = await get_pages_tree_async(config, SPACE_KEY.upper(), ROOT_PAGE_ID, progress)
-                for page_info in tree:
-                    await db.upsert_page(ConfluencePage(
-                        page_id=str(page_info["id"]),
-                        page_title=page_info["title"],
-                        last_edited_date=page_info["last_modified"],
-                        space_key=SPACE_KEY.upper(),
-                        last_sync_date=None,
-                        parent_id=page_info.get("parent_id"),
-                        position=page_info.get("position"),
-                    ))
-                pages = await db.get_all_pages()
-
-            if not pages:
-                progress.log("Страницы не найдены")
-                return RunResult(ok=True, total=0)
-
-            progress.log(f"Скачиваю все страницы: {len(pages)}")
-
-        return await _download_pages(session, confluence, db, pages, output_dir, progress)
-
-
-async def run_download_tree(root_page_id: str, progress: Progress | None = None) -> RunResult:
-    """
-    Устарело: актуализация поддерева выполняется через `run_update(scope_root=...)`.
-    Обёртка оставлена для совместимости.
-    """
-    return await run_update(progress=progress, scope_root=root_page_id)
 
 
 async def _fetch_page_info(session: aiohttp.ClientSession, base_url: str, page_id: str) -> tuple[int, dict | None]:
@@ -594,12 +490,3 @@ async def run_update(
             pages.append(page)
 
         return await _download_pages(session, confluence, db, pages, output_dir, progress)
-
-
-async def main(page_id: str = None):
-    """CLI-обёртка: `uv run main.py download [PAGE_ID]`."""
-    await run_download(page_id)
-
-
-if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else None))

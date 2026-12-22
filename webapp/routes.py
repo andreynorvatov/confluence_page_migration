@@ -60,8 +60,6 @@ PAGES_COLUMNS = [
     "last_edited_date",
     "last_check_date",
     "last_sync_date",
-    "needs_update",
-    "update_attempts",
     "last_update_error",
     "space_key",
     "is_deleted",
@@ -130,7 +128,6 @@ def get_summary(rows: list[dict]) -> dict:
     return {
         "total": len(rows),
         "downloaded": sum(1 for r in rows if (dl / f"page_{r['page_id']}").is_dir()),
-        "needs_update": sum(1 for r in rows if r["needs_update"]),
         "errors": sum(1 for r in rows if r["last_update_error"]),
         "last_check": max((r["last_check_date"] or "" for r in rows), default=""),
         "size": total_bytes,

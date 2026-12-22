@@ -1,21 +1,15 @@
 """
-Асинхронный скрипт проверки страниц Confluence.
-Получает данные из Confluence параллельно, проверяет наличие в БД и отмечает страницы, требующие обновления.
+Обход дерева страниц Confluence (источник).
+
+Используется операцией актуализации (`download_pages.run_update`): возвращает
+плоский список страниц с датами редактирования и положением среди соседей.
 """
 
 import asyncio
-import time
 import aiohttp
 
-from .db import AsyncDatabase, ConfluencePage
-from .progress import Progress, DEFAULT_PROGRESS, RunResult
-from .config import (
-    load_confluence_config,
-    parse_cookies,
-    SPACE_KEY,
-    ROOT_PAGE_ID,
-    MAX_CONCURRENT_REQUESTS,
-)
+from .progress import Progress, DEFAULT_PROGRESS
+from .config import parse_cookies, MAX_CONCURRENT_REQUESTS
 
 
 async def fetch_page_and_children(
@@ -57,7 +51,6 @@ async def fetch_page_and_children(
                             "id": str(child.get("id")),
                             "title": child.get("title"),
                             "last_modified": child.get("version", {}).get("when"),
-                            "url": f"{base_url}/pages/viewpage.action?pageId={child.get('id')}",
                             "position": child.get("position"),
                         }
                         for child in results
@@ -74,7 +67,6 @@ async def fetch_page_and_children(
                 "id": str(page_data.get("id")),
                 "title": page_data.get("title"),
                 "last_modified": page_data.get("version", {}).get("when"),
-                "url": f"{base_url}/pages/viewpage.action?pageId={page_id}",
                 "parent_id": str(parent_id) if parent_id else None,
                 "position": page_data.get("position"),
             }
@@ -89,7 +81,10 @@ async def fetch_page_and_children(
 async def get_pages_tree_async(config: dict, space_key: str, root_page_id: str = None,
                                progress: Progress | None = None) -> list:
     """
-    Получает список страниц пространства асинхронно с использованием BFS.
+    Получает список страниц пространства асинхронно.
+
+    `root_page_id` задан — BFS по поддереву этой страницы (в порядке Confluence,
+    с `parent_id` / `position`); пусто — все страницы пространства.
     """
     progress = progress or DEFAULT_PROGRESS
     base_url = config["url"]
@@ -165,7 +160,6 @@ async def get_pages_tree_async(config: dict, space_key: str, root_page_id: str =
                             "id": str(p.get("id")),
                             "title": p.get("title"),
                             "last_modified": p.get("version", {}).get("when"),
-                            "url": f"{base_url}/pages/viewpage.action?pageId={p.get('id')}",
                         }
                         for p in results
                     ])
@@ -178,113 +172,3 @@ async def get_pages_tree_async(config: dict, space_key: str, root_page_id: str =
                     start += limit
 
     return pages
-
-
-async def check_pages_async(config: dict, db: AsyncDatabase, space_key: str, root_page_id: str = None,
-                            progress: Progress | None = None):
-    """Проверяет страницы Confluence и обновляет базу данных."""
-    progress = progress or DEFAULT_PROGRESS
-
-    progress.log(f"Получение страниц из Confluence (пространство: {space_key})...")
-    if root_page_id:
-        progress.log(f"Корневая страница: {root_page_id}")
-    progress.log(f"Максимум одновременных запросов: {MAX_CONCURRENT_REQUESTS}")
-
-    # Получаем страницы из Confluence
-    confluence_pages = await get_pages_tree_async(config, space_key, root_page_id, progress)
-    progress.log(f"Найдено страниц: {len(confluence_pages)}")
-    progress.set_total(len(confluence_pages))
-
-    # Формируем множество актуальных ID страниц (нормализованных к строке)
-    current_page_ids = set()
-
-    # Проверяем каждую страницу
-    for page_data in confluence_pages:
-        # Нормализуем ID к строке
-        page_id = str(page_data["id"])
-        current_page_ids.add(page_id)
-
-        page = ConfluencePage(
-            page_id=page_id,
-            page_title=page_data["title"],
-            last_edited_date=page_data["last_modified"],
-            space_key=space_key,
-            last_sync_date=None,
-            parent_id=page_data.get("parent_id"),
-            position=page_data.get("position"),
-        )
-        await db.upsert_page(page)
-        progress.advance()
-
-    # Страницы, которых нет в текущем обходе, НЕ помечаем удалёнными:
-    # удаление возможно только по явному 404 от источника (см. run_update).
-
-    progress.log("\nПроверка завершена")
-
-    # Выводим результат
-    all_pages = await db.get_all_pages()
-    needs_update_pages = await db.get_pages_needing_update()
-    error_pages = await db.get_pages_with_errors()
-
-    db.print_pages_table(all_pages, "Все страницы")
-
-    if needs_update_pages:
-        db.print_pages_table(needs_update_pages, "Требуют обновления")
-
-    if error_pages:
-        db.print_pages_table(error_pages, "С ошибками")
-
-    return len(confluence_pages)
-
-
-async def run_check(progress: Progress | None = None) -> RunResult:
-    """Тело команды `check`: обход источника, upsert в БД, пометка изменившихся."""
-    progress = progress or DEFAULT_PROGRESS
-    config = load_confluence_config()
-
-    # Проверка конфигурации
-    if not config.get("url"):
-        progress.log("Ошибка: не указан CONFLUENCE_URL в .env")
-        return RunResult(ok=False, errors=["Не указан CONFLUENCE_URL"])
-
-    if not config.get("cookie") and not (config.get("username") and config.get("token")):
-        progress.log("Ошибка: укажите CONFLUENCE_COOKIE или CONFLUENCE_USERNAME и CONFLUENCE_TOKEN в .env")
-        return RunResult(ok=False, errors=["Не заданы креды источника"])
-
-    # Инициализируем базу данных
-    db = AsyncDatabase()
-    await db._init_db()
-
-    # Замер времени выполнения
-    start_time = time.perf_counter()
-
-    found: int | None = None
-    error: str | None = None
-    try:
-        found = await check_pages_async(config, db, SPACE_KEY.upper(), ROOT_PAGE_ID or None, progress)
-    except Exception as e:
-        error = str(e)
-        progress.log(f"Ошибка: {e}")
-
-    elapsed_time = time.perf_counter() - start_time
-    progress.log(f"\n⏱ Время выполнения: {elapsed_time:.2f} сек")
-
-    if error:
-        return RunResult(ok=False, total=found or 0, errors=[error])
-
-    if not found:
-        # Ничего не нашли (или не смогли достучаться: 401/сеть) — это не успех.
-        message = "Страницы не найдены — проверьте доступ и креды источника"
-        progress.log(message)
-        return RunResult(ok=False, total=0, errors=[message])
-
-    return RunResult(ok=True, total=found, success=found)
-
-
-async def main():
-    """CLI-обёртка: `uv run main.py check`."""
-    await run_check()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())

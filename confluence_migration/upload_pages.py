@@ -1,9 +1,5 @@
 """
-Асинхронный скрипт для загрузки страниц в Confluence.
-
-Режимы (через main.py или напрямую):
-  uv run main.py upload <PATH_TO_JSON>  — залить одну страницу
-  uv run main.py upload                 — залить все страницы из downloads/
+Заливка страниц в целевой Confluence.
 
 Блокирующие вызовы atlassian-python-api выполняются в пуле потоков (asyncio.to_thread),
 поэтому страницы реально загружаются параллельно.
@@ -11,7 +7,6 @@
 
 import json
 import asyncio
-import sys
 import os
 from datetime import datetime
 from pathlib import Path
@@ -129,8 +124,6 @@ async def upload_page_async(
             page_title=title,
             last_edited_date=last_modified,
             last_sync_date=datetime.now().isoformat(),
-            needs_update=False,
-            update_attempts=0,
             last_update_error=None,
             space_key=target_space,
             is_deleted=False,
@@ -151,8 +144,6 @@ async def upload_page_async(
                 page_title=title,
                 last_edited_date=page_data.get("last_modified"),
                 last_sync_date=datetime.now().isoformat(),
-                needs_update=True,
-                update_attempts=1,
                 last_update_error=str(e),
                 space_key=target_space,
                 is_deleted=False,
@@ -305,12 +296,3 @@ async def run_upload(page_file: str | None = None, progress: Progress | None = N
         success=success_count,
         errors=errors,
     )
-
-
-async def main(page_file: str = None):
-    """CLI-обёртка: `uv run main.py upload [PATH_JSON]`."""
-    await run_upload(page_file)
-
-
-if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else None))
